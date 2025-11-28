@@ -21,41 +21,44 @@ namespace TobiiForm
 {
     public partial class Form1 : Form
     {
-        String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).Parent.Parent.Parent.Parent.FullName;
-        private TobiiManager TobiiManager;
+        String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).Parent.Parent.Parent.FullName;      //percorso relativo progetto
+
+
+        //Gestione Tobii
+        private TobiiManager TobiiManager;                                                                              
         private bool _isTracking = false;
         private bool _isanalyzing = false;
-        private List<Point> gazePoints = new List<Point>();
+        private List<Point> gazePoints = new List<Point>();         // lista completa di coordinate sull'immagine (cambia ad ogni sessione, riempita da gazedatas)
+        private List<GazeData> gazeDatas = new List<GazeData>();    // lista completa dei dati di gaze raccolti (cambia ad ogni sessione)
+        private List<PupilData> pupilDatas = new List<PupilData>(); // INSUFFICIENT LICENSE
 
-        private string userName;
 
-        private String _currentImagePath;                           //Path immagine retina originale
-        private String _currentHeatmapPath;                         //Path heatmap generata PNG
-        private String _currentXAIPath;                             //Path immagine XAI
+        //Gestione path/Bitmap  
+        private String _currentImagePath;                           // Path immagine retina originale
+        private String _currentHeatmapPath;                         // Path heatmap generata PNG
+        private String _currentXAIPath;                             // Path immagine XAI
 
-        private Bitmap _currentImageBitmap;                         //Bitmap immagine retina originale 
-        private Bitmap _currentHeatmapBitmap;                       //Bitmap heatmap generata overlay   
-        private Bitmap _currentXAIbitmap;                           //Bitmap XAI 
+        private Bitmap _currentImageBitmap;                         // Bitmap immagine retina originale 
+        private Bitmap _currentHeatmapBitmap;                       // Bitmap heatmap generata overlay   
+        private Bitmap _currentXAIbitmap;                           // Bitmap XAI 
 
-        private Bitmap _currentMergedBitmap;                         //Bitmap immagine retina originale overlay heatmap + XAI (ridondante)
+        private Bitmap _currentMergedBitmap;                        // Bitmap immagine retina originale overlay heatmap + XAI (ridondante)
 
-        private bool showOnMain = false;                            //gestore miniatura tracker
-        private bool showOnMain1 = false;                           //gestore miniatura XAI
+        private bool showOnMain = false;                            // gestore miniatura tracker
+        private bool showOnMain1 = false;                           // gestore miniatura XAI
 
-        private List<MetricRecord> _metricRecords;
-
-        private String _ImageID;
-
-        private String pathToGazePoints;
-        private String pathToJsonMask;
-        private String pathToMetadata;
 
         //metadata
-        private String WorkDirectory;
+        private String _currentPathToJsonMask;                      // percorso file json (AOI.json, cambia ad ogni sessione)
+        private String pathToMetadata;                              // inizializzato dopo l'avvio. punta alla cartella creata/aperta dell'utente inserito dopo il primo avvio
+        private String userName;                                    // nome utente inserito all'avvio
+        private String _ImageID;                                    // nome immagine scelta (cambia ad ogni nuovo caricamento)
+        private String _currentWorkDirectory;                       // cartella di lavoro per la sessione corrente
         private DateTime sessionStartTime;
         private DateTime sessionEndTime;
-        private List<PupilData> pupilDatas = new List<PupilData>();
-        private List<GazeData> gazeDatas = new List<GazeData>();
+
+        //XAI
+        private List<MetricRecord> _metricRecords;                  // lista metrics.csv generato da XAI
 
 
         public Form1()
@@ -71,7 +74,7 @@ namespace TobiiForm
             buttonStartStop.Text = "Start";
 
             pathToMetadata = Path.Combine(RelPath, "utils", "Temp");
-  
+
         }
 
         private void Form1_Load(object sender, EventArgs e)
@@ -163,12 +166,12 @@ namespace TobiiForm
 
             String sessionId = DateTime.Now.ToString("dd-MM-yyyy_HH-mm-ss");
             Directory.CreateDirectory(Path.Combine(pathToMetadata, sessionId));
-            WorkDirectory = Path.Combine(pathToMetadata, sessionId);
+            _currentWorkDirectory = Path.Combine(pathToMetadata, sessionId);            // cartella di lavoro per la sessione corrente
 
             gazeDatas = gaze;
             pupilDatas = pupil;
             sessionEndTime = DateTime.Now;
-            TobiiManager_GazeUpdated(gazeDatas);
+            TobiiManager_GazeUpdated(gazeDatas);                                // aggiorna la lista di punti di gaze relativi all'immagine
 
             SessionMetadata metadata = new SessionMetadata
             {
@@ -183,21 +186,21 @@ namespace TobiiForm
                 Notes = "Pupil data not avitable | INSUFFICIENT LICENSE",
             };
 
-            
-            HeatMapLoaderAsync(WorkDirectory);
-            SaveMetadata(metadata);
+
+            HeatMapLoaderAsync(_currentWorkDirectory);                                  // genera la heatmap in modo asincrono
+            SaveMetadata(metadata);                                             // salva il file di metadata in formato json
         }
 
 
         private void SaveMetadata(SessionMetadata metadata)
         {
             var json = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(Path.Combine(WorkDirectory, (DateTime.Now.ToString("dd-MM-yyyy_HH-mm-ss"))) + ".json", json);
+            File.WriteAllText(Path.Combine(_currentWorkDirectory, (DateTime.Now.ToString("dd-MM-yyyy_HH-mm-ss"))) + ".json", json);
         }
 
         private async void HeatMapLoaderAsync(String path)
         {
-            using (StreamWriter writer = new StreamWriter(Path.Combine(WorkDirectory, "GazePoints.csv")))
+            using (StreamWriter writer = new StreamWriter(Path.Combine(_currentWorkDirectory, "GazePoints.csv")))
             {
                 foreach (Point p in gazePoints)
                 {
@@ -212,11 +215,11 @@ namespace TobiiForm
                 progressBar2.MarqueeAnimationSpeed = 30;
                 progressBar2.Visible = true;
 
-                string result = await Task.Run(() => HeatMapLoader(path));
+                string result = await Task.Run(() => HeatMapLoader(path));          // esegue la generazione della heatmap in un task separato, il path è la cartella di lavoro + sessione corrente
                 if (result.Equals("0"))
                 {
-                    _currentHeatmapBitmap = new Bitmap(_currentHeatmapPath);
-                    _currentImageBitmap = new Bitmap(_currentImagePath);
+                    _currentHeatmapBitmap = new Bitmap(_currentHeatmapPath);        // carica la nuova heatmap generata come bitmap
+                    _currentImageBitmap = new Bitmap(_currentImagePath);            // carica l'immagine originale come bitmap
                     using (Graphics g = Graphics.FromImage(_currentImageBitmap))
                     {
                         g.DrawImage(_currentHeatmapBitmap, new Point(0, 0)); // posizione overlay
@@ -237,7 +240,7 @@ namespace TobiiForm
         {
             string csvPath = Path.Combine(path, "GazePoints.csv");
             string outputName = Path.Combine(path, "heatmap_output.png");
-            pathToJsonMask = Path.Combine(path, "AOI.json");
+            string outputAIO = Path.Combine(path, "AOI.json");
 
             //zona rossa
             var psi = new System.Diagnostics.ProcessStartInfo
@@ -251,8 +254,8 @@ namespace TobiiForm
                 CreateNoWindow = true
             };
 
-            if (_currentHeatmapBitmap != null) { _currentHeatmapBitmap.Dispose(); }
-            if (_currentXAIbitmap != null) _currentMergedBitmap = new Bitmap(_currentXAIbitmap);
+            if (_currentHeatmapBitmap != null) { _currentHeatmapBitmap.Dispose(); }                             //questo perche lo ricreo ad ogni nuova heatmap
+            if (_currentXAIbitmap != null) _currentMergedBitmap = new Bitmap(_currentXAIbitmap);                //questo perche se c'è gia l'analisi XAI ricreo la merged ad ogni nuova heatmap (la merged parte dal bitmap generato da XAI)
 
             using (var process = System.Diagnostics.Process.Start(psi))
             {
@@ -262,7 +265,8 @@ namespace TobiiForm
 
                 if (process.ExitCode == 0)
                 {
-                    _currentHeatmapPath = outputName;
+                    _currentPathToJsonMask = outputAIO;
+                    _currentHeatmapPath = outputName;                                                           // salvo il path della heatmap generata (che sicuramente avrà un nuovo percorso | nuova sessione)
                     process.Close();
                     return "0";
                 }
@@ -664,7 +668,7 @@ namespace TobiiForm
                 return;
             }
 
-            using (var maskEditor = new MaskEditor(pathToJsonMask, _currentImagePath, _ImageID))
+            using (var maskEditor = new MaskEditor(_currentPathToJsonMask, _currentImagePath, _ImageID))
             {
                 if (maskEditor.ShowDialog() == DialogResult.OK)
                 {
