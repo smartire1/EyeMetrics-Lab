@@ -556,6 +556,9 @@ namespace TobiiForm
 
                 string result = await Task.Run(() => RunPythonAnalysis(imagePath));
 
+                double nssValue = await ComputeNssAsync();
+                MessageBox.Show($"NSS: {nssValue:F2}");
+
                 progressBar1.Visible = false;
                 fillXAI();
                 LoadMetrics(Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "metrics", "metrics.csv"), _ImageID);
@@ -568,6 +571,69 @@ namespace TobiiForm
                 MessageBox.Show("Error running Python script:\n" + ex.Message);
             }
         }
+
+        private async Task<double> ComputeNssAsync()
+        {
+            try
+            {
+
+                var args = new
+                {
+                    saliency_path = "saliency_map.npy",
+                    gaze_points = gazePoints.Select(p => new { x = p.X, y = p.Y }).ToList(),
+                    orig_W = 504,  
+                    orig_H = 504    
+                };
+
+                string argsJson = JsonSerializer.Serialize(args);
+                string argsEscaped = argsJson.Replace("\"", "\\\"");
+
+                ProcessStartInfo startInfo = new ProcessStartInfo
+                {
+                    FileName = @"C:\ProgrammiMiei\Anaconda\condabin\conda.bat",
+                    Arguments = $"run -n xai-retina-py312 python compute_nss.py \"{argsEscaped}\"",
+                    WorkingDirectory = Path.Combine(RelPath, "utils", "XAI_VIS"),
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+
+                using (var p = Process.Start(startInfo))
+                {
+                    string output = await p.StandardOutput.ReadToEndAsync();
+                    string error = await p.StandardError.ReadToEndAsync();
+                    await p.WaitForExitAsync();
+
+                    if (!string.IsNullOrEmpty(error))
+                        MessageBox.Show("Python STDERR:\n" + error);
+
+                    // Mostra debug completo
+                    MessageBox.Show("Python STDOUT:\n" + output);
+
+                    // Estrai NSS dall'ultima riga
+                    string[] lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    string lastLine = lines.LastOrDefault(l => l.StartsWith("NSS:"));
+                    if (lastLine != null)
+                    {
+                        string valueStr = lastLine.Replace("NSS:", "").Trim();
+                        if (double.TryParse(valueStr, System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out double nss))
+                            return nss;
+                    }
+
+                    MessageBox.Show("Non è stato possibile leggere NSS dal Python script.");
+                    return 0.0;
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Error running Python script:\n" + ex.Message);
+                return 0.0;
+            }
+        }
+
+
 
         private void fillXAI()
         {
