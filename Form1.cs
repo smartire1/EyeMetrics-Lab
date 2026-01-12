@@ -21,7 +21,8 @@ namespace TobiiForm
 {
     public partial class Form1 : Form
     {
-        String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).Parent.Parent.Parent.FullName;      //percorso relativo progetto
+        String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).FullName;                           //percorso relativo progetto
+        //String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).Parent.Parent.Parent.FullName;      //uso in fase di sviluppo
 
 
         //Gestione Tobii
@@ -60,10 +61,15 @@ namespace TobiiForm
         //XAI
         private List<MetricRecord> _metricRecords;                  // lista metrics.csv generato da XAI
 
+        //Gestore Script PYTHON
+        private String AnacondaPath;
+
 
         public Form1()
         {
             InitializeComponent();
+
+            AnacondaPath = Path.Combine(RelPath, "utils", "conda", "python.exe");
 
             pupilDatas.Clear();
             gazeDatas.Clear();
@@ -76,7 +82,7 @@ namespace TobiiForm
             pathToMetadata = Path.Combine(RelPath, "utils", "Temp");
 
         }
-
+         
         private void Form1_Load(object sender, EventArgs e)
         {
             
@@ -245,8 +251,8 @@ namespace TobiiForm
             //zona rossa
             var psi = new System.Diagnostics.ProcessStartInfo
             {
-                FileName = @"C:\ProgrammiMiei\Anaconda\condabin\conda.bat",
-                Arguments = $"run -n xai-retina-py312 python gazeheatplot.py \"{csvPath}\" 512 512 -o \"{outputName}\"",
+                FileName = AnacondaPath,
+                Arguments = $"gazeheatplot.py \"{csvPath}\" 512 512 -o \"{outputName}\"",
                 WorkingDirectory = Path.Combine(RelPath, "utils", "GazePointHeatMap-master"),
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -519,8 +525,8 @@ namespace TobiiForm
         {
             var psi = new System.Diagnostics.ProcessStartInfo
             {
-                FileName = @"C:\ProgrammiMiei\Anaconda\condabin\conda.bat",
-                Arguments = $"run -n xai-retina-py312 python main.py \"{imagePath}\"",
+                FileName = AnacondaPath,
+                Arguments = $"main.py \"{imagePath}\"",
                 WorkingDirectory = Path.Combine(RelPath, "utils", "XAI_VIS"),
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -590,8 +596,8 @@ namespace TobiiForm
 
                 ProcessStartInfo startInfo = new ProcessStartInfo
                 {
-                    FileName = @"C:\ProgrammiMiei\Anaconda\condabin\conda.bat",
-                    Arguments = $"run -n xai-retina-py312 python compute_nss.py \"{argsEscaped}\"",
+                    FileName = AnacondaPath,
+                    Arguments = $"compute_nss.py \"{argsEscaped}\"",
                     WorkingDirectory = Path.Combine(RelPath, "utils", "XAI_VIS"),
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
@@ -605,11 +611,11 @@ namespace TobiiForm
                     string error = await p.StandardError.ReadToEndAsync();
                     await p.WaitForExitAsync();
 
-                    if (!string.IsNullOrEmpty(error))
-                        MessageBox.Show("Python STDERR:\n" + error);
+                   // if (!string.IsNullOrEmpty(error))
+                   //     MessageBox.Show("Python STDERR:\n" + error);
 
                     // Mostra debug completo
-                    MessageBox.Show("Python STDOUT:\n" + output);
+                    //MessageBox.Show("Python STDOUT:\n" + output);
 
                     // Estrai NSS dall'ultima riga
                     string[] lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
