@@ -153,7 +153,7 @@
             Salva.Name = "Salva";
             Salva.Size = new Size(75, 23);
             Salva.TabIndex = 11;
-            Salva.Text = "Salva";
+            Salva.Text = "Save";
             Salva.UseVisualStyleBackColor = true;
             Salva.Click += Salva_Click;
             // 
@@ -164,7 +164,7 @@
             Annulla.Name = "Annulla";
             Annulla.Size = new Size(75, 23);
             Annulla.TabIndex = 12;
-            Annulla.Text = "Annulla";
+            Annulla.Text = "Cancel";
             Annulla.UseVisualStyleBackColor = true;
             // 
             // MaskEditor
@@ -187,7 +187,7 @@
             Controls.Add(pictureBox1);
             Name = "MaskEditor";
             StartPosition = FormStartPosition.CenterScreen;
-            Text = "MaskEditor";
+            Text = "Mask Editor";
             ((System.ComponentModel.ISupportInitialize)pictureBox1).EndInit();
             ResumeLayout(false);
             PerformLayout();

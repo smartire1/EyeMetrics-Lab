@@ -195,11 +195,11 @@ namespace TobiiForm
         private void Form1_Load(object sender, EventArgs e)
         {
             
-            userName = Interaction.InputBox("Codice utente:", "Accesso utente", "");
+            userName = Interaction.InputBox("User Name:", "User login", "");
 
             if (string.IsNullOrWhiteSpace(userName))
             {
-                MessageBox.Show("Nome utente non valido. L'app verrà chiusa.");
+                MessageBox.Show("Invalid user code. The application will close.");
                 Application.Exit();
             }
             else
@@ -245,7 +245,7 @@ namespace TobiiForm
                     }
                     else
                     {
-                        MessageBox.Show("Please load an image before starting tracking.");
+                        MessageBox.Show("Please load an image first.");
                     }
                 }
                 else if (comboBox1.SelectedItem != null && comboBox1.SelectedItem.ToString().Equals("XAI-VIS"))
@@ -256,7 +256,7 @@ namespace TobiiForm
                     }
                     else
                     {
-                        MessageBox.Show("Please load an image before starting tracking.");
+                        MessageBox.Show("Please load an image first.");
                     }
                 }
                 else if (comboBox1.SelectedItem != null && comboBox1.SelectedItem.ToString().Equals("Tracker + XAI-VIS"))
@@ -271,7 +271,7 @@ namespace TobiiForm
                     }
                     else
                     {
-                        MessageBox.Show("Please load an image before starting tracking.");
+                        MessageBox.Show("Please load an image first.");
                     }
                 }
                 else if (comboBox1.SelectedItem != null && comboBox1.SelectedItem.ToString().Equals("XAI Demo Mode"))
@@ -282,12 +282,12 @@ namespace TobiiForm
                     }
                     else
                     {
-                        MessageBox.Show("Please load an image before starting tracking.");
+                        MessageBox.Show("Please load an image first.");
                     }
                 }
                 else
                 {
-                    MessageBox.Show("Please select an eye tracker model.");
+                    MessageBox.Show("Please select an analysis mode.");
                     return;
                 }
             }
@@ -380,7 +380,7 @@ namespace TobiiForm
             catch (Exception ex)
             {
                 progressBar2.Visible = false;
-                MessageBox.Show("Error :\n" + ex.Message);
+                MessageBox.Show("Error:\n" + ex.Message);
             }
         }
 
@@ -479,7 +479,7 @@ namespace TobiiForm
 
         private void clearInstance()
         {
-            DialogResult result = MessageBox.Show("Sei sicuro di voler procedere?\nQuesta azione cancellera tutti i dati di questa istanza", "Conferma azione", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            DialogResult result = MessageBox.Show("Are you sure you want to continue?\nThis action will clear all data for this session.", "Confirm action", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
             if (result == DialogResult.Yes)
             {
@@ -509,7 +509,7 @@ namespace TobiiForm
                     pictureBox2.Invalidate();
                     pictureBox3.Invalidate();
 
-                    Predizione.Text = $"Classe Predetta ";
+                    Predizione.Text = $"Predicted Class ";
                     Confidence.Text = $"Confidence ";
                     Precision.Text = $"Precision ";
                     Recall.Text = $"Recall ";
@@ -546,7 +546,7 @@ namespace TobiiForm
         {
             using (OpenFileDialog ofd = new OpenFileDialog())
             {
-                ofd.Filter = "Immagini|*.jpg;*.jpeg;*.png;*.bmp;*.gif";
+                ofd.Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.gif";
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
 
@@ -788,7 +788,7 @@ namespace TobiiForm
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Errore: {ex.Message}");
+                MessageBox.Show($"Error: {ex.Message}");
             }
         }
 
@@ -960,11 +960,11 @@ namespace TobiiForm
 
                     if (row == null)
                     {
-                        MessageBox.Show($"Nessun record trovato per l'image_id: {imageId}");
+                        MessageBox.Show($"No record found for image_id: {imageId}");
                         return;
                     }
 
-                    Predizione.Text = $"Classe Predetta: {row.predicted_class}";
+                    Predizione.Text = $"Predicted Class: {row.predicted_class}";
                     Confidence.Text = $"Confidence: {Math.Round(row.confidence * 100, 2)} %";
                     Precision.Text = $"Precision: {Math.Round(row.precision, 2)}";
                     Recall.Text = $"Recall: {Math.Round(row.recall, 2)}";
@@ -977,15 +977,15 @@ namespace TobiiForm
             }
             catch (IOException ex)
             {
-                MessageBox.Show($"Errore di lettura del file: {ex.Message}");
+                MessageBox.Show($"File read error: {ex.Message}");
             }
             catch (CsvHelperException ex)
             {
-                MessageBox.Show($"Errore nel parsing del CSV: {ex.Message}");
+                MessageBox.Show($"CSV parsing error: {ex.Message}");
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Errore imprevisto: {ex.Message}");
+                MessageBox.Show($"Unexpected error: {ex.Message}");
             }
         }
         #endregion
@@ -994,13 +994,13 @@ namespace TobiiForm
         {
             if (gazePoints.Count == 0)
             {
-                MessageBox.Show("Nessun punto di tracciamento disponibile! Avvia prima il tracciamento.");
+                MessageBox.Show("No tracking points available. Start tracking first.");
                 return;
             }
 
             if (string.IsNullOrEmpty(_currentImagePath))
             {
-                MessageBox.Show("Carica prima un'immagine!");
+                MessageBox.Show("Load an image first.");
                 return;
             }
 
@@ -1008,7 +1008,7 @@ namespace TobiiForm
             {
                 if (maskEditor.ShowDialog() == DialogResult.OK)
                 {
-                    MessageBox.Show("Maschera creata e salvata con successo!");
+                    MessageBox.Show("Mask created and saved successfully.");
                 }
             }
         }
@@ -1043,13 +1043,13 @@ namespace TobiiForm
             using (SaveFileDialog sfd = new SaveFileDialog())
             {
                 sfd.Filter = "PNG Image|*.png";
-                sfd.Title = "Salva immagine come PNG";
+                sfd.Title = "Save image as PNG";
 
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
                     string path = sfd.FileName;
                     bitmap.Save(path, ImageFormat.Png);
-                    MessageBox.Show("Immagine salvata con successo!");
+                    MessageBox.Show("Image saved successfully.");
                 }
             }
         }
@@ -1059,7 +1059,7 @@ namespace TobiiForm
             using (SaveFileDialog sfd = new SaveFileDialog())
             {
                 sfd.Filter = "CSV files (*.csv)|*.csv";
-                sfd.Title = "Salva metriche come CSV";
+                sfd.Title = "Save metrics as CSV";
 
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
@@ -1071,11 +1071,11 @@ namespace TobiiForm
                             csv.Context.RegisterClassMap<MetricRecordMap>();
                             csv.WriteRecords(_metricRecords);
                         }
-                        MessageBox.Show("Salvataggio completato con successo!");
+                        MessageBox.Show("Save completed successfully.");
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show($"Errore nel salvataggio: {ex.Message}");
+                        MessageBox.Show($"Save error: {ex.Message}");
                     }
                 }
             }
