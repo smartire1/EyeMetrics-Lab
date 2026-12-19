@@ -56,6 +56,20 @@ utils/
 These folders are excluded from version control. Without them the application still starts, but the corresponding
 features show an error message.
 
+### Setting up from a clone
+
+The external components are distributed separately as archives that mirror the `utils/` layout:
+copy their `utils/` content into the repository root, place the model weights in `utils/XAI_VIS/`, then create the
+Python environment where the application expects it:
+
+```powershell
+py -3.12 -m venv utils\conda\venv
+utils\conda\venv\Scripts\pip install -r utils\XAI_VIS\requirements.txt --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+```
+
+The XAI pipeline loads the DINOv2 code through `torch.hub` (`facebookresearch/dinov2`); on first use it is downloaded
+unless it is already in the local torch hub cache.
+
 ## Notes
 
 - Pupil data is not available with the current Tobii license and is not recorded.
