@@ -7,6 +7,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Platforms>AnyCPU;x64</Platforms>
+    <!-- tobii_stream_engine.dll è solo x86_64: il processo deve essere a 64 bit -->
+    <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
 
   <!-- DLL Tobii -->
@@ -27,6 +29,9 @@
 
   <!-- Risorse -->
   <ItemGroup>
+    <Compile Update="Form1.Theme.cs">
+      <DependentUpon>Form1.cs</DependentUpon>
+    </Compile>
     <Compile Update="Properties\Resources.Designer.cs">
       <DesignTime>True</DesignTime>
       <AutoGen>True</AutoGen>

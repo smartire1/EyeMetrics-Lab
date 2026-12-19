@@ -37,7 +37,7 @@ namespace TobiiForm
         {
             if (_isRunning)
             {
-                Console.WriteLine("Registrazione già in corso.");
+                Console.WriteLine("Tracking is already running.");
                 return;
             }
 
@@ -47,43 +47,67 @@ namespace TobiiForm
             _cts = new CancellationTokenSource();
             _isRunning = true;
 
-            // Crea contesto e device
-            var result = Interop.tobii_api_create(out _apiContext, null);
-            Debug.Assert(result == tobii_error_t.TOBII_ERROR_NO_ERROR);
-
-            result = Interop.tobii_enumerate_local_device_urls(_apiContext, out var urls);
-            Debug.Assert(result == tobii_error_t.TOBII_ERROR_NO_ERROR);
-            if (urls.Count == 0) throw new Exception("Nessun eye tracker trovato.");
-
-            result = Interop.tobii_device_create(_apiContext, urls[0], Interop.tobii_field_of_use_t.TOBII_FIELD_OF_USE_STORE_OR_TRANSFER_FALSE, out _deviceContext);
-            Debug.Assert(result == tobii_error_t.TOBII_ERROR_NO_ERROR);
-
-            _gazeCallback = new tobii_gaze_point_callback_t(OnGazePoint);
-            result = Interop.tobii_gaze_point_subscribe(_deviceContext, _gazeCallback);
-            Debug.WriteLine($"[TOBII] gaze_point_subscribe: {result}");
-
-            _Pupil_Data_Callback_T = new tobii_gaze_data_callback_t(pupilData);
-            result = Interop.tobii_gaze_data_subscribe(_deviceContext, _Pupil_Data_Callback_T);
-            Debug.WriteLine($"[TOBII] gaze_data_subscribe: {result}");
-
-            //Debug.Assert(result == tobii_error_t.TOBII_ERROR_NO_ERROR);
-
-            // Avvio thread di acquisizione
-            ThreadPool.QueueUserWorkItem(_ =>
+            try
             {
-                var token = _cts.Token;
-                Debug.WriteLine("Registrazione iniziata.");
+                // Crea contesto e device: ogni errore diventa un'eccezione gestibile dalla UI
+                // (Debug.Assert non viene eseguito in Release)
+                var result = Interop.tobii_api_create(out _apiContext, null);
+                if (result != tobii_error_t.TOBII_ERROR_NO_ERROR)
+                    throw new Exception($"Unable to initialize Tobii API: {result}");
 
-                while (!token.IsCancellationRequested)
+                result = Interop.tobii_enumerate_local_device_urls(_apiContext, out var urls);
+                if (result != tobii_error_t.TOBII_ERROR_NO_ERROR)
+                    throw new Exception($"Unable to enumerate Tobii devices: {result}");
+                if (urls.Count == 0) throw new Exception("No eye tracker detected.");
+
+                result = Interop.tobii_device_create(_apiContext, urls[0], Interop.tobii_field_of_use_t.TOBII_FIELD_OF_USE_STORE_OR_TRANSFER_FALSE, out _deviceContext);
+                if (result != tobii_error_t.TOBII_ERROR_NO_ERROR)
+                    throw new Exception($"Unable to create Tobii device: {result}");
+
+                _gazeCallback = new tobii_gaze_point_callback_t(OnGazePoint);
+                result = Interop.tobii_gaze_point_subscribe(_deviceContext, _gazeCallback);
+                if (result != tobii_error_t.TOBII_ERROR_NO_ERROR)
+                    throw new Exception($"Unable to subscribe to gaze points: {result}");
+
+                // i dati pupillari richiedono una licenza superiore: l'esito non blocca il tracking
+                _Pupil_Data_Callback_T = new tobii_gaze_data_callback_t(pupilData);
+                result = Interop.tobii_gaze_data_subscribe(_deviceContext, _Pupil_Data_Callback_T);
+
+                // Avvio thread di acquisizione
+                ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    result = Interop.tobii_wait_for_callbacks(new[] { _deviceContext });
-                    if (result == tobii_error_t.TOBII_ERROR_TIMED_OUT) continue;
+                    var token = _cts.Token;
 
-                    result = Interop.tobii_device_process_callbacks(_deviceContext);
+                    while (!token.IsCancellationRequested)
+                    {
+                        result = Interop.tobii_wait_for_callbacks(new[] { _deviceContext });
+                        if (result == tobii_error_t.TOBII_ERROR_TIMED_OUT) continue;
+
+                        result = Interop.tobii_device_process_callbacks(_deviceContext);
+                    }
+                });
+            }
+            catch
+            {
+                // ripristina lo stato e libera le risorse native prima di propagare l'errore
+                _cts?.Cancel();
+                _cts = null;
+                _isRunning = false;
+                _gazeCallback = null;
+                _Pupil_Data_Callback_T = null;
+
+                if (_deviceContext != IntPtr.Zero)
+                {
+                    Interop.tobii_device_destroy(_deviceContext);
+                    _deviceContext = IntPtr.Zero;
                 }
-
-                Debug.WriteLine("Registrazione interrotta.");
-            });
+                if (_apiContext != IntPtr.Zero)
+                {
+                    Interop.tobii_api_destroy(_apiContext);
+                    _apiContext = IntPtr.Zero;
+                }
+                throw;
+            }
         }
 
         public static void Stop()

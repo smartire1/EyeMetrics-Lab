@@ -152,7 +152,7 @@ namespace TobiiForm
             using (SaveFileDialog sfd = new SaveFileDialog())
             {
                 sfd.Filter = "PNG Image|*.png";
-                sfd.FileName = $"{_ImageID}_maschera_512x512.png";
+                sfd.FileName = $"{_ImageID}_mask_512x512.png";
 
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
@@ -163,7 +163,7 @@ namespace TobiiForm
                         g.DrawImage(_maskImage, 0, 0);
                         finalMask.Save(sfd.FileName, System.Drawing.Imaging.ImageFormat.Png);
                     }
-                    MessageBox.Show("Maschera salvata con successo!");
+                    MessageBox.Show("Mask saved successfully.");
                     this.DialogResult = DialogResult.OK;
                     this.Close();
                 }

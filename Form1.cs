@@ -1,4 +1,4 @@
-using CsvHelper;
+Ôªøusing CsvHelper;
 using CsvHelper.Configuration;
 using Microsoft.VisualBasic;
 using System;
@@ -21,8 +21,29 @@ namespace TobiiForm
 {
     public partial class Form1 : Form
     {
-        //String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).FullName;                           //percorso relativo progetto
-        String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).Parent.Parent.Parent.FullName;      //uso in fase di sviluppo
+        // Radice che contiene la cartella "utils": valida sia in sviluppo (bin\...\) sia nell'export portable
+        private readonly String RelPath = ResolveRelPath();
+
+        // Esito di uno script Python: output, errori ed exit code per rendere visibili i fallimenti
+        private sealed class ScriptResult
+        {
+            public string FileName { get; set; } = string.Empty;
+            public string Arguments { get; set; } = string.Empty;
+            public string WorkingDirectory { get; set; } = string.Empty;
+            public string StandardOutput { get; set; } = string.Empty;
+            public string StandardError { get; set; } = string.Empty;
+            public int ExitCode { get; set; }
+
+            public bool Succeeded => ExitCode == 0;
+            public string CommandLine => FileName + " " + Arguments;
+
+            public string ToDiagnosticMessage(string title)
+            {
+                string stdout = string.IsNullOrWhiteSpace(StandardOutput) ? "<empty>" : StandardOutput.Trim();
+                string stderr = string.IsNullOrWhiteSpace(StandardError) ? "<empty>" : StandardError.Trim();
+                return $"{title}\n\nExit code: {ExitCode}\nWorking directory:\n{WorkingDirectory}\n\nCommand:\n{CommandLine}\n\nSTDOUT:\n{stdout}\n\nSTDERR:\n{stderr}";
+            }
+        }
 
 
         //Gestione Tobii
@@ -61,15 +82,104 @@ namespace TobiiForm
         //XAI
         private List<MetricRecord> _metricRecords;                  // lista metrics.csv generato da XAI
 
+        private double? _currentNssValue;                           // ultima NSS calcolata (null = non calcolabile)
+
         //Gestore Script PYTHON
-        private String AnacondaPath;
+        private String AnacondaPath;                                // il nome "conda" √® rimasto per convenzione: ora √® un venv portable
+
+
+        // Risale le cartelle dalla directory dell'eseguibile e sceglie quella che contiene "utils":
+        // prima quella con il modello, poi quella con venv + script, altrimenti la prima trovata
+        private static string ResolveRelPath()
+        {
+            string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
+            var candidates = new List<string>();
+
+            for (var dir = new DirectoryInfo(baseDirectory); dir != null; dir = dir.Parent)
+            {
+                if (Directory.Exists(Path.Combine(dir.FullName, "utils")))
+                    candidates.Add(dir.FullName);
+            }
+
+            string withModel = candidates.FirstOrDefault(p =>
+                File.Exists(Path.Combine(p, "utils", "XAI_VIS", "best_dinov2_model_con_preprocessing.pth")));
+            if (withModel != null) return withModel;
+
+            string withPython = candidates.FirstOrDefault(p =>
+                File.Exists(Path.Combine(p, "utils", "conda", "venv", "Scripts", "python.exe")) &&
+                File.Exists(Path.Combine(p, "utils", "XAI_VIS", "main.py")));
+            if (withPython != null) return withPython;
+
+            return candidates.FirstOrDefault() ?? baseDirectory;
+        }
+
+        private ProcessStartInfo CreatePythonStartInfo(string arguments, string workingDirectory)
+        {
+            return new ProcessStartInfo
+            {
+                FileName = AnacondaPath,
+                Arguments = arguments,
+                WorkingDirectory = workingDirectory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+        }
+
+        private static ScriptResult RunScript(ProcessStartInfo startInfo)
+        {
+            using (var process = Process.Start(startInfo))
+            {
+                if (process == null)
+                    throw new InvalidOperationException("Unable to start process: " + startInfo.FileName + " " + startInfo.Arguments);
+
+                string output = process.StandardOutput.ReadToEnd();
+                string error = process.StandardError.ReadToEnd();
+                process.WaitForExit();
+
+                return new ScriptResult
+                {
+                    FileName = startInfo.FileName,
+                    Arguments = startInfo.Arguments,
+                    WorkingDirectory = startInfo.WorkingDirectory,
+                    StandardOutput = output,
+                    StandardError = error,
+                    ExitCode = process.ExitCode
+                };
+            }
+        }
+
+        private static async Task<ScriptResult> RunScriptAsync(ProcessStartInfo startInfo)
+        {
+            using (var process = Process.Start(startInfo))
+            {
+                if (process == null)
+                    throw new InvalidOperationException("Unable to start process: " + startInfo.FileName + " " + startInfo.Arguments);
+
+                string output = await process.StandardOutput.ReadToEndAsync();
+                string error = await process.StandardError.ReadToEndAsync();
+                await process.WaitForExitAsync();
+
+                return new ScriptResult
+                {
+                    FileName = startInfo.FileName,
+                    Arguments = startInfo.Arguments,
+                    WorkingDirectory = startInfo.WorkingDirectory,
+                    StandardOutput = output,
+                    StandardError = error,
+                    ExitCode = process.ExitCode
+                };
+            }
+        }
 
 
         public Form1()
         {
             InitializeComponent();
+            ApplyMedicalTheme();                                    // layout v1.3 (Form1.Theme.cs)
 
-            AnacondaPath = Path.Combine(RelPath, "utils", "conda", "python.exe");
+            AnacondaPath = Path.Combine(RelPath, "utils", "conda", "venv", "Scripts", "python.exe");
 
             pupilDatas.Clear();
             gazeDatas.Clear();
@@ -86,11 +196,11 @@ namespace TobiiForm
         private void Form1_Load(object sender, EventArgs e)
         {
             
-            userName = Interaction.InputBox("Codice utente:", "Accesso utente", "");
+            userName = Interaction.InputBox("User Name:", "User login", "");
 
             if (string.IsNullOrWhiteSpace(userName))
             {
-                MessageBox.Show("Nome utente non valido. L'app verr‡ chiusa.");
+                MessageBox.Show("Invalid user code. The application will close.");
                 Application.Exit();
             }
             else
@@ -103,6 +213,27 @@ namespace TobiiForm
         }
 
         #region Gestione Tracker Tobii
+        // Avvia il tracking; se il Tobii non √® disponibile avvisa l'utente e ripristina lo stato del pulsante
+        private bool StartTrackingSession()
+        {
+            try
+            {
+                TobiiManager.Start();
+                sessionStartTime = DateTime.Now;
+                buttonStartStop.Text = "Stop";
+                _isTracking = true;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _isTracking = false;
+                buttonStartStop.Text = "Start";
+                MessageBox.Show("No eye tracker detected. Please connect the Tobii device and try again.\n\nDetails: " + ex.Message,
+                    "Eye tracker not detected", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                return false;
+            }
+        }
+
         private void buttonStartStop_Click(object sender, EventArgs e)
         {
             if (!_isTracking)
@@ -111,14 +242,11 @@ namespace TobiiForm
                 {
                     if (pictureBox1.Image != null)
                     {
-                        TobiiManager.Start();
-                        sessionStartTime = DateTime.Now;
-                        buttonStartStop.Text = "Stop";
-                        _isTracking = true;
+                        StartTrackingSession();
                     }
                     else
                     {
-                        MessageBox.Show("Please load an image before starting tracking.");
+                        MessageBox.Show("Please load an image first.");
                     }
                 }
                 else if (comboBox1.SelectedItem != null && comboBox1.SelectedItem.ToString().Equals("XAI-VIS"))
@@ -129,27 +257,38 @@ namespace TobiiForm
                     }
                     else
                     {
-                        MessageBox.Show("Please load an image before starting tracking.");
+                        MessageBox.Show("Please load an image first.");
                     }
                 }
                 else if (comboBox1.SelectedItem != null && comboBox1.SelectedItem.ToString().Equals("Tracker + XAI-VIS"))
                 {
                     if (!string.IsNullOrEmpty(_currentImagePath))
                     {
-                        TobiiManager.Start();
-                        sessionStartTime = DateTime.Now;
-                        buttonStartStop.Text = "Stop";
-                        _isTracking = true;
-                        RunPythonAnalysisAsync(_currentImagePath);
+                        // l'analisi XAI parte solo se il tracking √® stato avviato
+                        if (StartTrackingSession())
+                        {
+                            RunPythonAnalysisAsync(_currentImagePath);
+                        }
                     }
                     else
                     {
-                        MessageBox.Show("Please load an image before starting tracking.");
+                        MessageBox.Show("Please load an image first.");
+                    }
+                }
+                else if (comboBox1.SelectedItem != null && comboBox1.SelectedItem.ToString().Equals("XAI Demo Mode"))
+                {
+                    if (!string.IsNullOrEmpty(_currentImagePath))
+                    {
+                        LoadXaiDemoModeAsync();
+                    }
+                    else
+                    {
+                        MessageBox.Show("Please load an image first.");
                     }
                 }
                 else
                 {
-                    MessageBox.Show("Please select an eye tracker model.");
+                    MessageBox.Show("Please select an analysis mode.");
                     return;
                 }
             }
@@ -179,8 +318,8 @@ namespace TobiiForm
             sessionEndTime = DateTime.Now;
             TobiiManager_GazeUpdated(gazeDatas);                                // aggiorna la lista di punti di gaze relativi all'immagine
 
-            double nssValue = await ComputeNssAsync();
-            NSSLabel.Text = $"NSS: {Math.Round(nssValue, 4)}";
+            // NSS ricalcolata con i punti della sessione appena terminata (se esiste una saliency map)
+            double? nssValue = await TryUpdateNssAsync();
 
             SessionMetadata metadata = new SessionMetadata
             {
@@ -192,7 +331,7 @@ namespace TobiiForm
                 GazePointsCount = gazeDatas.Count,
                 numGazePointsOnImage = gazePoints.Count,
                 InvalidGazePointsCount = gazeDatas.Count(gd => !gd.IsValid),
-                Notes = "NSS: " + Math.Round(nssValue, 4) + "      ---      Pupil data not available | INSUFFICIENT LICENSE",
+                Notes = (nssValue.HasValue ? "NSS: " + Math.Round(nssValue.Value, 4) : "NSS: not calculated") + "      ---      Pupil data not available | INSUFFICIENT LICENSE",
 
             };
 
@@ -225,7 +364,7 @@ namespace TobiiForm
                 progressBar2.MarqueeAnimationSpeed = 30;
                 progressBar2.Visible = true;
 
-                string result = await Task.Run(() => HeatMapLoader(path));          // esegue la generazione della heatmap in un task separato, il path Ë la cartella di lavoro + sessione corrente
+                string result = await Task.Run(() => HeatMapLoader(path));          // esegue la generazione della heatmap in un task separato, il path √® la cartella di lavoro + sessione corrente
                 if (result.Equals("0"))
                 {
                     _currentHeatmapBitmap = new Bitmap(_currentHeatmapPath);        // carica la nuova heatmap generata come bitmap
@@ -242,7 +381,7 @@ namespace TobiiForm
             catch (Exception ex)
             {
                 progressBar2.Visible = false;
-                MessageBox.Show("Error :\n" + ex.Message);
+                MessageBox.Show("Error:\n" + ex.Message);
             }
         }
 
@@ -253,40 +392,22 @@ namespace TobiiForm
             string outputAIO = Path.Combine(path, "AOI.json");
 
             //zona rossa
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = AnacondaPath,
-                Arguments = $"gazeheatplot.py \"{csvPath}\" 512 512 -o \"{outputName}\"",
-                WorkingDirectory = Path.Combine(RelPath, "utils", "GazePointHeatMap-master"),
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            var psi = CreatePythonStartInfo($"gazeheatplot.py \"{csvPath}\" 512 512 -o \"{outputName}\"",
+                                            Path.Combine(RelPath, "utils", "GazePointHeatMap-master"));
 
             if (_currentHeatmapBitmap != null) { _currentHeatmapBitmap.Dispose(); }                             //questo perche lo ricreo ad ogni nuova heatmap
-            if (_currentXAIbitmap != null) _currentMergedBitmap = new Bitmap(_currentXAIbitmap);                //questo perche se c'Ë gia l'analisi XAI ricreo la merged ad ogni nuova heatmap (la merged parte dal bitmap generato da XAI)
+            if (_currentXAIbitmap != null) _currentMergedBitmap = new Bitmap(_currentXAIbitmap);                //questo perche se c'√® gia l'analisi XAI ricreo la merged ad ogni nuova heatmap (la merged parte dal bitmap generato da XAI)
 
-            using (var process = System.Diagnostics.Process.Start(psi))
+            ScriptResult result = RunScript(psi);
+            if (result.Succeeded)
             {
-                string output = process.StandardOutput.ReadToEnd();
-                string error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-
-                if (process.ExitCode == 0)
-                {
-                    _currentPathToJsonMask = outputAIO;
-                    _currentHeatmapPath = outputName;                                                           // salvo il path della heatmap generata (che sicuramente avr‡ un nuovo percorso | nuova sessione)
-                    process.Close();
-                    return "0";
-                }
-                else
-                {
-                    MessageBox.Show("Errore creazione HeatMap");
-                    process.Close();
-                    return "Errore:\n" + error;
-                }
+                _currentPathToJsonMask = outputAIO;
+                _currentHeatmapPath = outputName;                                                               // salvo il path della heatmap generata (che sicuramente avr√† un nuovo percorso | nuova sessione)
+                return "0";
             }
+
+            MessageBox.Show(result.ToDiagnosticMessage("Heatmap generation failed."));
+            return "Error:\n" + result.StandardError;
         }
 
         private void TobiiManager_GazeUpdated(List<GazeData> gaze)
@@ -341,14 +462,14 @@ namespace TobiiForm
 
             if (imageAspect > boxAspect)
             {
-                // Immagine pi˘ larga proporzionalmente
+                // Immagine pi√π larga proporzionalmente
                 drawWidth = boxWidth;
                 drawHeight = (int)(boxWidth / imageAspect);
                 offsetY = (boxHeight - drawHeight) / 2;
             }
             else
             {
-                // Immagine pi˘ alta proporzionalmente
+                // Immagine pi√π alta proporzionalmente
                 drawHeight = boxHeight;
                 drawWidth = (int)(boxHeight * imageAspect);
                 offsetX = (boxWidth - drawWidth) / 2;
@@ -359,7 +480,7 @@ namespace TobiiForm
 
         private void clearInstance()
         {
-            DialogResult result = MessageBox.Show("Sei sicuro di voler procedere?\nQuesta azione cancellera tutti i dati di questa istanza", "Conferma azione", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            DialogResult result = MessageBox.Show("Are you sure you want to continue?\nThis action will clear all data for this session.", "Confirm action", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
             if (result == DialogResult.Yes)
             {
@@ -389,18 +510,26 @@ namespace TobiiForm
                     pictureBox2.Invalidate();
                     pictureBox3.Invalidate();
 
-                    Predizione.Text = $"Classe Predetta ";
+                    Predizione.Text = $"Predicted Class ";
                     Confidence.Text = $"Confidence ";
                     Precision.Text = $"Precision ";
                     Recall.Text = $"Recall ";
                     F1.Text = $"F1-score ";
                     NSSLabel.Text = $"NSS: 0.0";
+                    _currentNssValue = null;
 
                     string filePath = Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "metrics", "metrics.csv");
 
                     if (File.Exists(filePath))
                     {
                         File.Delete(filePath);
+                    }
+
+                    // la saliency appartiene all'immagine appena rimossa: non va riusata per la prossima
+                    string saliencyMapPath = GetSaliencyMapPath();
+                    if (File.Exists(saliencyMapPath))
+                    {
+                        File.Delete(saliencyMapPath);
                     }
 
                 }
@@ -418,7 +547,7 @@ namespace TobiiForm
         {
             using (OpenFileDialog ofd = new OpenFileDialog())
             {
-                ofd.Filter = "Immagini|*.jpg;*.jpeg;*.png;*.bmp;*.gif";
+                ofd.Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.gif";
                 if (ofd.ShowDialog() == DialogResult.OK)
                 {
 
@@ -525,35 +654,10 @@ namespace TobiiForm
         }
         #endregion
 
-        #region Funzionalit‡ XAI
-        private String RunPythonAnalysis(string imagePath)
+        #region Funzionalit√† XAI
+        private ScriptResult RunPythonAnalysis(string imagePath)
         {
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = AnacondaPath,
-                Arguments = $"main.py \"{imagePath}\"",
-                WorkingDirectory = Path.Combine(RelPath, "utils", "XAI_VIS"),
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using (var process = System.Diagnostics.Process.Start(psi))
-            {
-                string output = process.StandardOutput.ReadToEnd();
-                string error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-
-                if (process.ExitCode == 0)
-                {
-                    return output;
-                }
-                else
-                {
-                    return "Errore:\n" + error;
-                }
-            }
+            return RunScript(CreatePythonStartInfo($"main.py \"{imagePath}\"", Path.Combine(RelPath, "utils", "XAI_VIS")));
         }
 
         private async void RunPythonAnalysisAsync(string imagePath)
@@ -564,83 +668,102 @@ namespace TobiiForm
                 progressBar1.MarqueeAnimationSpeed = 30;
                 progressBar1.Visible = true;
                 _isanalyzing = true;
-                    
-                string result = await Task.Run(() => RunPythonAnalysis(imagePath));
+                _currentNssValue = null;
 
-                double nssValue = await ComputeNssAsync();
-                NSSLabel.Text = $"NSS: {Math.Round(nssValue, 4)}";
+                // rimuove la saliency precedente: la NSS deve usare solo quella della nuova inferenza
+                string saliencyMapPath = GetSaliencyMapPath();
+                if (File.Exists(saliencyMapPath))
+                {
+                    File.Delete(saliencyMapPath);
+                }
 
-                progressBar1.Visible = false;
+                ScriptResult result = await Task.Run(() => RunPythonAnalysis(imagePath));
+
+                if (!result.Succeeded || result.StandardOutput.Contains("Errore:") || result.StandardOutput.Contains("ERRORE CRITICO"))
+                {
+                    MessageBox.Show(result.ToDiagnosticMessage("XAI analysis failed."));
+                    return;
+                }
+
+                await TryUpdateNssAsync();
+
                 fillXAI();
                 LoadMetrics(Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "metrics", "metrics.csv"), _ImageID);
-
-                _isanalyzing = false;
             }
             catch (Exception ex)
             {
-                progressBar1.Visible = false;
                 MessageBox.Show("Error running Python script:\n" + ex.Message);
+            }
+            finally
+            {
+                progressBar1.Visible = false;
+                _isanalyzing = false;
             }
         }
 
-        private async Task<double> ComputeNssAsync()
+        // saliency esportata da attention_explainer.py per l'ultima inferenza
+        private string GetSaliencyMapPath()
+        {
+            return Path.Combine(RelPath, "utils", "XAI_VIS", "saliency_map.npy");
+        }
+
+        // Ricalcola la NSS solo se sono disponibili sia la saliency map sia i gaze point della sessione;
+        // altrimenti la NSS resta "non calcolata" (null) invece di un valore fittizio
+        private async Task<double?> TryUpdateNssAsync()
+        {
+            string saliencyMapPath = GetSaliencyMapPath();
+            if (!File.Exists(saliencyMapPath) || gazePoints.Count == 0)
+            {
+                _currentNssValue = null;
+                return null;
+            }
+
+            double? nss = await ComputeNssAsync(saliencyMapPath);
+            _currentNssValue = nss;
+            NSSLabel.Text = nss.HasValue ? $"NSS: {Math.Round(nss.Value, 4)}" : "NSS: not calculated";
+            return nss;
+        }
+
+        private async Task<double?> ComputeNssAsync(string saliencyPath)
         {
             try
             {
-
                 var args = new
                 {
-                    saliency_path = "saliency_map.npy",
+                    saliency_path = saliencyPath,
                     gaze_points = gazePoints.Select(p => new { x = p.X, y = p.Y }).ToList(),
-                    orig_W = 504,  
-                    orig_H = 504    
+                    orig_W = 504,
+                    orig_H = 504
                 };
 
                 string argsJson = JsonSerializer.Serialize(args);
                 string argsEscaped = argsJson.Replace("\"", "\\\"");
 
-                ProcessStartInfo startInfo = new ProcessStartInfo
+                ScriptResult result = await RunScriptAsync(CreatePythonStartInfo($"compute_nss.py \"{argsEscaped}\"",
+                                                                                 Path.Combine(RelPath, "utils", "XAI_VIS")));
+                if (!result.Succeeded)
                 {
-                    FileName = AnacondaPath,
-                    Arguments = $"compute_nss.py \"{argsEscaped}\"",
-                    WorkingDirectory = Path.Combine(RelPath, "utils", "XAI_VIS"),
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-
-                using (var p = Process.Start(startInfo))
-                {
-                    string output = await p.StandardOutput.ReadToEndAsync();
-                    string error = await p.StandardError.ReadToEndAsync();
-                    await p.WaitForExitAsync();
-
-                   // if (!string.IsNullOrEmpty(error))
-                   //     MessageBox.Show("Python STDERR:\n" + error);
-
-                    // Mostra debug completo
-                    //MessageBox.Show("Python STDOUT:\n" + output);
-
-                    // Estrai NSS dall'ultima riga
-                    string[] lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                    string lastLine = lines.LastOrDefault(l => l.StartsWith("NSS:"));
-                    if (lastLine != null)
-                    {
-                        string valueStr = lastLine.Replace("NSS:", "").Trim();
-                        if (double.TryParse(valueStr, System.Globalization.NumberStyles.Float,
-                            System.Globalization.CultureInfo.InvariantCulture, out double nss))
-                            return nss;
-                    }
-
-                    MessageBox.Show("Non Ë stato possibile calcolare NSS");
-                    return 0.0;
+                    MessageBox.Show(result.ToDiagnosticMessage("NSS calculation failed."));
+                    return null;
                 }
+
+                // Estrai NSS dall'ultima riga
+                string lastLine = result.StandardOutput
+                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .LastOrDefault(l => l.StartsWith("NSS:"));
+                if (lastLine != null &&
+                    double.TryParse(lastLine.Replace("NSS:", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double nss))
+                {
+                    return nss;
+                }
+
+                MessageBox.Show(result.ToDiagnosticMessage("NSS value was not found in Python output."));
+                return null;
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Error running Python script:\n" + ex.Message);
-                return 0.0;
+                return null;
             }
         }
 
@@ -657,21 +780,158 @@ namespace TobiiForm
 
                 if (files.Length > 0)
                 {
-                    pictureBox3.Image?.Dispose();
-                    pictureBox3.Image = Image.FromFile(files[0]);
-                    pictureBox3.SizeMode = PictureBoxSizeMode.Zoom;
+                    LoadXaiImage(files[0]);
                 }
-
-
-                _currentXAIbitmap = new Bitmap(pictureBox3.Image);
-                _currentMergedBitmap = new Bitmap(_currentXAIbitmap);
-
+                else
+                {
+                    MessageBox.Show("No XAI output image found for image_id: " + _ImageID);
+                }
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Errore: {ex.Message}");
+                MessageBox.Show($"Error: {ex.Message}");
             }
         }
+
+        // Mostra un'immagine XAI (inferenza reale o demo) e ricrea i bitmap usati per il merge con la heatmap
+        private void LoadXaiImage(string imagePath)
+        {
+            pictureBox3.Image?.Dispose();
+            pictureBox3.Image = Image.FromFile(imagePath);
+            pictureBox3.SizeMode = PictureBoxSizeMode.Zoom;
+
+            _currentXAIbitmap?.Dispose();
+            _currentMergedBitmap?.Dispose();
+            _currentXAIbitmap = new Bitmap(pictureBox3.Image);
+            _currentMergedBitmap = new Bitmap(_currentXAIbitmap);
+        }
+
+        #region XAI Demo Mode
+        // Attesa simulata per riprodurre i tempi dell'inferenza reale durante le dimostrazioni
+        private const int DemoSimulatedDelayMs = 13000;
+
+        // Demo Mode: carica output XAI precalcolati (DemoOutputs/<image_id>/) senza avviare l'inferenza.
+        // NB: i risultati NON sono calcolati in tempo reale; la NSS invece √® ricalcolata sulla sessione corrente.
+        private async void LoadXaiDemoModeAsync()
+        {
+            try
+            {
+                progressBar1.Style = ProgressBarStyle.Marquee;
+                progressBar1.MarqueeAnimationSpeed = 30;
+                progressBar1.Visible = true;
+                _isanalyzing = true;
+                _currentNssValue = null;
+
+                string demoImagePath = FindDemoXaiImagePath(_ImageID);
+                string demoMetricsPath = FindDemoMetricsPath(_ImageID);
+                string demoSaliencyPath = FindDemoSaliencyPath(_ImageID);
+
+                if (string.IsNullOrEmpty(demoImagePath) || string.IsNullOrEmpty(demoMetricsPath) || string.IsNullOrEmpty(demoSaliencyPath))
+                {
+                    MessageBox.Show("No demo AI output found for image_id: " + _ImageID + "\n\nExpected files can be placed in:\n" +
+                                    Path.Combine(RelPath, "utils", "XAI_VIS", "DemoOutputs", _ImageID),
+                                    "XAI Demo Mode", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                    return;
+                }
+
+                await Task.Delay(DemoSimulatedDelayMs);
+
+                // la saliency demo prende il posto di quella "attiva", cos√¨ la NSS usa la mappa dell'immagine corrente
+                string saliencyMapPath = GetSaliencyMapPath();
+                if (!string.Equals(Path.GetFullPath(demoSaliencyPath), Path.GetFullPath(saliencyMapPath), StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Copy(demoSaliencyPath, saliencyMapPath, overwrite: true);
+                }
+
+                LoadXaiImage(demoImagePath);
+                LoadMetrics(demoMetricsPath, _ImageID);
+                await TryUpdateNssAsync();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Error loading XAI Demo Mode:\n" + ex.Message);
+            }
+            finally
+            {
+                progressBar1.Visible = false;
+                _isanalyzing = false;
+            }
+        }
+
+        private string FindDemoXaiImagePath(string imageId)
+        {
+            string demoRoot = Path.Combine(RelPath, "utils", "XAI_VIS", "DemoOutputs");
+            string imageDir = Path.Combine(demoRoot, imageId);
+            string realOutputDir = Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "full");
+
+            return FindFirstExistingFile(
+                new[]
+                {
+                    Path.Combine(imageDir, "xai_full.png"),
+                    Path.Combine(imageDir, imageId + "_final_analysis_full.png")
+                },
+                new[]
+                {
+                    Path.Combine(imageDir, "*.png"),
+                    Path.Combine(demoRoot, "full", "*" + imageId + "*.png"),
+                    Path.Combine(realOutputDir, "*" + imageId + "*.png")
+                });
+        }
+
+        private string FindDemoMetricsPath(string imageId)
+        {
+            string demoRoot = Path.Combine(RelPath, "utils", "XAI_VIS", "DemoOutputs");
+            string imageDir = Path.Combine(demoRoot, imageId);
+            string realMetrics = Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "metrics", "metrics.csv");
+
+            return FindFirstExistingFile(
+                new[]
+                {
+                    Path.Combine(imageDir, "metrics.csv"),
+                    Path.Combine(demoRoot, "metrics.csv"),
+                    realMetrics
+                },
+                Array.Empty<string>());
+        }
+
+        // nessun fallback sulla saliency globale: una mappa di un'altra immagine falserebbe la NSS
+        private string FindDemoSaliencyPath(string imageId)
+        {
+            string demoRoot = Path.Combine(RelPath, "utils", "XAI_VIS", "DemoOutputs");
+            string imageDir = Path.Combine(demoRoot, imageId);
+
+            return FindFirstExistingFile(
+                new[]
+                {
+                    Path.Combine(imageDir, "saliency_map.npy"),
+                    Path.Combine(imageDir, imageId + "_saliency_map.npy"),
+                    Path.Combine(demoRoot, "saliency", imageId + "_saliency_map.npy")
+                },
+                Array.Empty<string>());
+        }
+
+        // Restituisce il primo file esistente: prima i percorsi esatti, poi i pattern con wildcard
+        private string FindFirstExistingFile(IEnumerable<string> exactPaths, IEnumerable<string> searchPatterns)
+        {
+            foreach (string path in exactPaths)
+            {
+                if (File.Exists(path)) return path;
+            }
+
+            foreach (string pattern in searchPatterns)
+            {
+                string dir = Path.GetDirectoryName(pattern);
+                string filePattern = Path.GetFileName(pattern);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    string match = Directory.GetFiles(dir, filePattern).FirstOrDefault();
+                    if (!string.IsNullOrEmpty(match)) return match;
+                }
+            }
+
+            return string.Empty;
+        }
+        #endregion
 
         private void LoadMetrics(string csvPath, string imageId)
         {
@@ -701,11 +961,11 @@ namespace TobiiForm
 
                     if (row == null)
                     {
-                        MessageBox.Show($"Nessun record trovato per l'image_id: {imageId}");
+                        MessageBox.Show($"No record found for image_id: {imageId}");
                         return;
                     }
 
-                    Predizione.Text = $"Classe Predetta: {row.predicted_class}";
+                    Predizione.Text = $"Predicted Class: {row.predicted_class}";
                     Confidence.Text = $"Confidence: {Math.Round(row.confidence * 100, 2)} %";
                     Precision.Text = $"Precision: {Math.Round(row.precision, 2)}";
                     Recall.Text = $"Recall: {Math.Round(row.recall, 2)}";
@@ -714,19 +974,19 @@ namespace TobiiForm
             }
             catch (FileNotFoundException)
             {
-                MessageBox.Show($"File CSV non trovato: {csvPath}");
+                MessageBox.Show($"CSV file not found: {csvPath}");
             }
             catch (IOException ex)
             {
-                MessageBox.Show($"Errore di lettura del file: {ex.Message}");
+                MessageBox.Show($"File read error: {ex.Message}");
             }
             catch (CsvHelperException ex)
             {
-                MessageBox.Show($"Errore nel parsing del CSV: {ex.Message}");
+                MessageBox.Show($"CSV parsing error: {ex.Message}");
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Errore imprevisto: {ex.Message}");
+                MessageBox.Show($"Unexpected error: {ex.Message}");
             }
         }
         #endregion
@@ -735,13 +995,13 @@ namespace TobiiForm
         {
             if (gazePoints.Count == 0)
             {
-                MessageBox.Show("Nessun punto di tracciamento disponibile! Avvia prima il tracciamento.");
+                MessageBox.Show("No tracking points available. Start tracking first.");
                 return;
             }
 
             if (string.IsNullOrEmpty(_currentImagePath))
             {
-                MessageBox.Show("Carica prima un'immagine!");
+                MessageBox.Show("Load an image first.");
                 return;
             }
 
@@ -749,7 +1009,7 @@ namespace TobiiForm
             {
                 if (maskEditor.ShowDialog() == DialogResult.OK)
                 {
-                    MessageBox.Show("Maschera creata e salvata con successo!");
+                    MessageBox.Show("Mask created and saved successfully.");
                 }
             }
         }
@@ -784,13 +1044,13 @@ namespace TobiiForm
             using (SaveFileDialog sfd = new SaveFileDialog())
             {
                 sfd.Filter = "PNG Image|*.png";
-                sfd.Title = "Salva immagine come PNG";
+                sfd.Title = "Save image as PNG";
 
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
                     string path = sfd.FileName;
                     bitmap.Save(path, ImageFormat.Png);
-                    MessageBox.Show("Immagine salvata con successo!");
+                    MessageBox.Show("Image saved successfully.");
                 }
             }
         }
@@ -800,7 +1060,7 @@ namespace TobiiForm
             using (SaveFileDialog sfd = new SaveFileDialog())
             {
                 sfd.Filter = "CSV files (*.csv)|*.csv";
-                sfd.Title = "Salva metriche come CSV";
+                sfd.Title = "Save metrics as CSV";
 
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
@@ -812,11 +1072,11 @@ namespace TobiiForm
                             csv.Context.RegisterClassMap<MetricRecordMap>();
                             csv.WriteRecords(_metricRecords);
                         }
-                        MessageBox.Show("Salvataggio completato con successo!");
+                        MessageBox.Show("Save completed successfully.");
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show($"Errore nel salvataggio: {ex.Message}");
+                        MessageBox.Show($"Save error: {ex.Message}");
                     }
                 }
             }

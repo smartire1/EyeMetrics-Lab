@@ -86,7 +86,7 @@
             button1.Name = "button1";
             button1.Size = new Size(101, 44);
             button1.TabIndex = 5;
-            button1.Text = "Carica";
+            button1.Text = "Load";
             button1.UseVisualStyleBackColor = true;
             button1.Click += button1_Click;
             // 
@@ -129,10 +129,10 @@
             // 
             comboBox1.DropDownStyle = ComboBoxStyle.DropDownList;
             comboBox1.FormattingEnabled = true;
-            comboBox1.Items.AddRange(new object[] { "Tracker", "XAI-VIS", "Tracker + XAI-VIS" });
+            comboBox1.Items.AddRange(new object[] { "Tracker", "XAI-VIS", "Tracker + XAI-VIS", "XAI Demo Mode" });
             comboBox1.Location = new Point(1326, 233);
             comboBox1.Name = "comboBox1";
-            comboBox1.Size = new Size(101, 23);
+            comboBox1.Size = new Size(135, 23);
             comboBox1.TabIndex = 9;
             // 
             // progressBar1
@@ -227,7 +227,7 @@
             Predizione.Name = "Predizione";
             Predizione.Size = new Size(87, 15);
             Predizione.TabIndex = 0;
-            Predizione.Text = "Classe predetta";
+            Predizione.Text = "Predicted class";
             // 
             // btnCreaMaschera
             // 
@@ -235,7 +235,7 @@
             btnCreaMaschera.Name = "btnCreaMaschera";
             btnCreaMaschera.Size = new Size(135, 44);
             btnCreaMaschera.TabIndex = 15;
-            btnCreaMaschera.Text = "Nuova Maschera";
+            btnCreaMaschera.Text = "New Mask";
             btnCreaMaschera.UseVisualStyleBackColor = true;
             btnCreaMaschera.Click += btnCreaMaschera_Click;
             // 
@@ -274,28 +274,28 @@
             // 
             heatMapToolStripMenuItem.Name = "heatMapToolStripMenuItem";
             heatMapToolStripMenuItem.Size = new Size(152, 22);
-            heatMapToolStripMenuItem.Text = "HeatMap";
+            heatMapToolStripMenuItem.Text = "Heatmap";
             heatMapToolStripMenuItem.Click += heatMapToolStripMenuItem_Click;
             // 
             // xaiAnalysisToolStripMenuItem
             // 
             xaiAnalysisToolStripMenuItem.Name = "xaiAnalysisToolStripMenuItem";
             xaiAnalysisToolStripMenuItem.Size = new Size(152, 22);
-            xaiAnalysisToolStripMenuItem.Text = "Xai Analysis";
+            xaiAnalysisToolStripMenuItem.Text = "XAI Analysis";
             xaiAnalysisToolStripMenuItem.Click += xaiAnalysisToolStripMenuItem_Click;
             // 
             // xaiMetricsToolStripMenuItem
             // 
             xaiMetricsToolStripMenuItem.Name = "xaiMetricsToolStripMenuItem";
             xaiMetricsToolStripMenuItem.Size = new Size(152, 22);
-            xaiMetricsToolStripMenuItem.Text = "Xai Metrics";
+            xaiMetricsToolStripMenuItem.Text = "XAI Metrics";
             xaiMetricsToolStripMenuItem.Click += xaiMetricsToolStripMenuItem_Click;
             // 
             // mergedResultsToolStripMenuItem
             // 
             mergedResultsToolStripMenuItem.Name = "mergedResultsToolStripMenuItem";
             mergedResultsToolStripMenuItem.Size = new Size(152, 22);
-            mergedResultsToolStripMenuItem.Text = "Merged results";
+            mergedResultsToolStripMenuItem.Text = "Merged Results";
             mergedResultsToolStripMenuItem.Click += mergedResultsToolStripMenuItem_Click;
             // 
             // Form1
@@ -322,7 +322,7 @@
             MainMenuStrip = menuStrip1;
             Name = "Form1";
             StartPosition = FormStartPosition.CenterScreen;
-            Text = " ";
+            Text = "EyeMetrics Lab";
             Load += Form1_Load;
             ((System.ComponentModel.ISupportInitialize)pictureBox1).EndInit();
             ((System.ComponentModel.ISupportInitialize)pictureBox2).EndInit();
