@@ -274,6 +274,17 @@ namespace TobiiForm
                         MessageBox.Show("Please load an image before starting tracking.");
                     }
                 }
+                else if (comboBox1.SelectedItem != null && comboBox1.SelectedItem.ToString().Equals("XAI Demo Mode"))
+                {
+                    if (!string.IsNullOrEmpty(_currentImagePath))
+                    {
+                        LoadXaiDemoModeAsync();
+                    }
+                    else
+                    {
+                        MessageBox.Show("Please load an image before starting tracking.");
+                    }
+                }
                 else
                 {
                     MessageBox.Show("Please select an eye tracker model.");
@@ -768,21 +779,158 @@ namespace TobiiForm
 
                 if (files.Length > 0)
                 {
-                    pictureBox3.Image?.Dispose();
-                    pictureBox3.Image = Image.FromFile(files[0]);
-                    pictureBox3.SizeMode = PictureBoxSizeMode.Zoom;
+                    LoadXaiImage(files[0]);
                 }
-
-
-                _currentXAIbitmap = new Bitmap(pictureBox3.Image);
-                _currentMergedBitmap = new Bitmap(_currentXAIbitmap);
-
+                else
+                {
+                    MessageBox.Show("No XAI output image found for image_id: " + _ImageID);
+                }
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"Errore: {ex.Message}");
             }
         }
+
+        // Mostra un'immagine XAI (inferenza reale o demo) e ricrea i bitmap usati per il merge con la heatmap
+        private void LoadXaiImage(string imagePath)
+        {
+            pictureBox3.Image?.Dispose();
+            pictureBox3.Image = Image.FromFile(imagePath);
+            pictureBox3.SizeMode = PictureBoxSizeMode.Zoom;
+
+            _currentXAIbitmap?.Dispose();
+            _currentMergedBitmap?.Dispose();
+            _currentXAIbitmap = new Bitmap(pictureBox3.Image);
+            _currentMergedBitmap = new Bitmap(_currentXAIbitmap);
+        }
+
+        #region XAI Demo Mode
+        // Attesa simulata per riprodurre i tempi dell'inferenza reale durante le dimostrazioni
+        private const int DemoSimulatedDelayMs = 13000;
+
+        // Demo Mode: carica output XAI precalcolati (DemoOutputs/<image_id>/) senza avviare l'inferenza.
+        // NB: i risultati NON sono calcolati in tempo reale; la NSS invece è ricalcolata sulla sessione corrente.
+        private async void LoadXaiDemoModeAsync()
+        {
+            try
+            {
+                progressBar1.Style = ProgressBarStyle.Marquee;
+                progressBar1.MarqueeAnimationSpeed = 30;
+                progressBar1.Visible = true;
+                _isanalyzing = true;
+                _currentNssValue = null;
+
+                string demoImagePath = FindDemoXaiImagePath(_ImageID);
+                string demoMetricsPath = FindDemoMetricsPath(_ImageID);
+                string demoSaliencyPath = FindDemoSaliencyPath(_ImageID);
+
+                if (string.IsNullOrEmpty(demoImagePath) || string.IsNullOrEmpty(demoMetricsPath) || string.IsNullOrEmpty(demoSaliencyPath))
+                {
+                    MessageBox.Show("No demo AI output found for image_id: " + _ImageID + "\n\nExpected files can be placed in:\n" +
+                                    Path.Combine(RelPath, "utils", "XAI_VIS", "DemoOutputs", _ImageID),
+                                    "XAI Demo Mode", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                    return;
+                }
+
+                await Task.Delay(DemoSimulatedDelayMs);
+
+                // la saliency demo prende il posto di quella "attiva", così la NSS usa la mappa dell'immagine corrente
+                string saliencyMapPath = GetSaliencyMapPath();
+                if (!string.Equals(Path.GetFullPath(demoSaliencyPath), Path.GetFullPath(saliencyMapPath), StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Copy(demoSaliencyPath, saliencyMapPath, overwrite: true);
+                }
+
+                LoadXaiImage(demoImagePath);
+                LoadMetrics(demoMetricsPath, _ImageID);
+                await TryUpdateNssAsync();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Error loading XAI Demo Mode:\n" + ex.Message);
+            }
+            finally
+            {
+                progressBar1.Visible = false;
+                _isanalyzing = false;
+            }
+        }
+
+        private string FindDemoXaiImagePath(string imageId)
+        {
+            string demoRoot = Path.Combine(RelPath, "utils", "XAI_VIS", "DemoOutputs");
+            string imageDir = Path.Combine(demoRoot, imageId);
+            string realOutputDir = Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "full");
+
+            return FindFirstExistingFile(
+                new[]
+                {
+                    Path.Combine(imageDir, "xai_full.png"),
+                    Path.Combine(imageDir, imageId + "_final_analysis_full.png")
+                },
+                new[]
+                {
+                    Path.Combine(imageDir, "*.png"),
+                    Path.Combine(demoRoot, "full", "*" + imageId + "*.png"),
+                    Path.Combine(realOutputDir, "*" + imageId + "*.png")
+                });
+        }
+
+        private string FindDemoMetricsPath(string imageId)
+        {
+            string demoRoot = Path.Combine(RelPath, "utils", "XAI_VIS", "DemoOutputs");
+            string imageDir = Path.Combine(demoRoot, imageId);
+            string realMetrics = Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "metrics", "metrics.csv");
+
+            return FindFirstExistingFile(
+                new[]
+                {
+                    Path.Combine(imageDir, "metrics.csv"),
+                    Path.Combine(demoRoot, "metrics.csv"),
+                    realMetrics
+                },
+                Array.Empty<string>());
+        }
+
+        // nessun fallback sulla saliency globale: una mappa di un'altra immagine falserebbe la NSS
+        private string FindDemoSaliencyPath(string imageId)
+        {
+            string demoRoot = Path.Combine(RelPath, "utils", "XAI_VIS", "DemoOutputs");
+            string imageDir = Path.Combine(demoRoot, imageId);
+
+            return FindFirstExistingFile(
+                new[]
+                {
+                    Path.Combine(imageDir, "saliency_map.npy"),
+                    Path.Combine(imageDir, imageId + "_saliency_map.npy"),
+                    Path.Combine(demoRoot, "saliency", imageId + "_saliency_map.npy")
+                },
+                Array.Empty<string>());
+        }
+
+        // Restituisce il primo file esistente: prima i percorsi esatti, poi i pattern con wildcard
+        private string FindFirstExistingFile(IEnumerable<string> exactPaths, IEnumerable<string> searchPatterns)
+        {
+            foreach (string path in exactPaths)
+            {
+                if (File.Exists(path)) return path;
+            }
+
+            foreach (string pattern in searchPatterns)
+            {
+                string dir = Path.GetDirectoryName(pattern);
+                string filePattern = Path.GetFileName(pattern);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    string match = Directory.GetFiles(dir, filePattern).FirstOrDefault();
+                    if (!string.IsNullOrEmpty(match)) return match;
+                }
+            }
+
+            return string.Empty;
+        }
+        #endregion
 
         private void LoadMetrics(string csvPath, string imageId)
         {

@@ -129,7 +129,7 @@
             // 
             comboBox1.DropDownStyle = ComboBoxStyle.DropDownList;
             comboBox1.FormattingEnabled = true;
-            comboBox1.Items.AddRange(new object[] { "Tracker", "XAI-VIS", "Tracker + XAI-VIS" });
+            comboBox1.Items.AddRange(new object[] { "Tracker", "XAI-VIS", "Tracker + XAI-VIS", "XAI Demo Mode" });
             comboBox1.Location = new Point(1326, 233);
             comboBox1.Name = "comboBox1";
             comboBox1.Size = new Size(101, 23);
