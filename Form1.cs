@@ -1,4 +1,4 @@
-using CsvHelper;
+ï»¿using CsvHelper;
 using CsvHelper.Configuration;
 using Microsoft.VisualBasic;
 using System;
@@ -90,7 +90,7 @@ namespace TobiiForm
 
             if (string.IsNullOrWhiteSpace(userName))
             {
-                MessageBox.Show("Nome utente non valido. L'app verrà chiusa.");
+                MessageBox.Show("Nome utente non valido. L'app verrÃ  chiusa.");
                 Application.Exit();
             }
             else
@@ -225,7 +225,7 @@ namespace TobiiForm
                 progressBar2.MarqueeAnimationSpeed = 30;
                 progressBar2.Visible = true;
 
-                string result = await Task.Run(() => HeatMapLoader(path));          // esegue la generazione della heatmap in un task separato, il path è la cartella di lavoro + sessione corrente
+                string result = await Task.Run(() => HeatMapLoader(path));          // esegue la generazione della heatmap in un task separato, il path Ã¨ la cartella di lavoro + sessione corrente
                 if (result.Equals("0"))
                 {
                     _currentHeatmapBitmap = new Bitmap(_currentHeatmapPath);        // carica la nuova heatmap generata come bitmap
@@ -265,7 +265,7 @@ namespace TobiiForm
             };
 
             if (_currentHeatmapBitmap != null) { _currentHeatmapBitmap.Dispose(); }                             //questo perche lo ricreo ad ogni nuova heatmap
-            if (_currentXAIbitmap != null) _currentMergedBitmap = new Bitmap(_currentXAIbitmap);                //questo perche se c'è gia l'analisi XAI ricreo la merged ad ogni nuova heatmap (la merged parte dal bitmap generato da XAI)
+            if (_currentXAIbitmap != null) _currentMergedBitmap = new Bitmap(_currentXAIbitmap);                //questo perche se c'Ã¨ gia l'analisi XAI ricreo la merged ad ogni nuova heatmap (la merged parte dal bitmap generato da XAI)
 
             using (var process = System.Diagnostics.Process.Start(psi))
             {
@@ -276,7 +276,7 @@ namespace TobiiForm
                 if (process.ExitCode == 0)
                 {
                     _currentPathToJsonMask = outputAIO;
-                    _currentHeatmapPath = outputName;                                                           // salvo il path della heatmap generata (che sicuramente avrà un nuovo percorso | nuova sessione)
+                    _currentHeatmapPath = outputName;                                                           // salvo il path della heatmap generata (che sicuramente avrÃ  un nuovo percorso | nuova sessione)
                     process.Close();
                     return "0";
                 }
@@ -341,14 +341,14 @@ namespace TobiiForm
 
             if (imageAspect > boxAspect)
             {
-                // Immagine più larga proporzionalmente
+                // Immagine piÃ¹ larga proporzionalmente
                 drawWidth = boxWidth;
                 drawHeight = (int)(boxWidth / imageAspect);
                 offsetY = (boxHeight - drawHeight) / 2;
             }
             else
             {
-                // Immagine più alta proporzionalmente
+                // Immagine piÃ¹ alta proporzionalmente
                 drawHeight = boxHeight;
                 drawWidth = (int)(boxHeight * imageAspect);
                 offsetX = (boxWidth - drawWidth) / 2;
@@ -525,7 +525,7 @@ namespace TobiiForm
         }
         #endregion
 
-        #region Funzionalità XAI
+        #region FunzionalitÃ  XAI
         private String RunPythonAnalysis(string imagePath)
         {
             var psi = new System.Diagnostics.ProcessStartInfo
@@ -633,7 +633,7 @@ namespace TobiiForm
                             return nss;
                     }
 
-                    MessageBox.Show("Non è stato possibile calcolare NSS");
+                    MessageBox.Show("Non Ã¨ stato possibile calcolare NSS");
                     return 0.0;
                 }
             }
