@@ -974,7 +974,7 @@ namespace TobiiForm
             }
             catch (FileNotFoundException)
             {
-                MessageBox.Show($"File CSV non trovato: {csvPath}");
+                MessageBox.Show($"CSV file not found: {csvPath}");
             }
             catch (IOException ex)
             {
