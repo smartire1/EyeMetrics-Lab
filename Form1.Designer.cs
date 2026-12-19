@@ -29,10 +29,7 @@
         private void InitializeComponent()
         {
             buttonStartStop = new Button();
-            labelX = new Label();
-            labelY = new Label();
-            X = new Label();
-            Y = new Label();
+            NSSLabel = new Label();
             button1 = new Button();
             pictureBox1 = new PictureBox();
             pictureBox2 = new PictureBox();
@@ -74,41 +71,14 @@
             buttonStartStop.UseVisualStyleBackColor = true;
             buttonStartStop.Click += buttonStartStop_Click;
             // 
-            // labelX
+            // NSSLabel
             // 
-            labelX.AutoSize = true;
-            labelX.Location = new Point(310, 328);
-            labelX.Name = "labelX";
-            labelX.Size = new Size(22, 15);
-            labelX.TabIndex = 1;
-            labelX.Text = "0.0";
-            // 
-            // labelY
-            // 
-            labelY.AutoSize = true;
-            labelY.Location = new Point(403, 328);
-            labelY.Name = "labelY";
-            labelY.Size = new Size(22, 15);
-            labelY.TabIndex = 2;
-            labelY.Text = "0.0";
-            // 
-            // X
-            // 
-            X.AutoSize = true;
-            X.Location = new Point(290, 328);
-            X.Name = "X";
-            X.Size = new Size(14, 15);
-            X.TabIndex = 3;
-            X.Text = "X";
-            // 
-            // Y
-            // 
-            Y.AutoSize = true;
-            Y.Location = new Point(383, 328);
-            Y.Name = "Y";
-            Y.Size = new Size(14, 15);
-            Y.TabIndex = 4;
-            Y.Text = "Y";
+            NSSLabel.AutoSize = true;
+            NSSLabel.Location = new Point(331, 328);
+            NSSLabel.Name = "NSSLabel";
+            NSSLabel.Size = new Size(49, 15);
+            NSSLabel.TabIndex = 1;
+            NSSLabel.Text = "NSS: 0.0";
             // 
             // button1
             // 
@@ -296,35 +266,35 @@
             // 
             exportHeatMapToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { heatMapToolStripMenuItem, xaiAnalysisToolStripMenuItem, xaiMetricsToolStripMenuItem, mergedResultsToolStripMenuItem });
             exportHeatMapToolStripMenuItem.Name = "exportHeatMapToolStripMenuItem";
-            exportHeatMapToolStripMenuItem.Size = new Size(180, 22);
+            exportHeatMapToolStripMenuItem.Size = new Size(110, 22);
             exportHeatMapToolStripMenuItem.Text = "Export ";
             exportHeatMapToolStripMenuItem.Click += exportHeatMapToolStripMenuItem_Click;
             // 
             // heatMapToolStripMenuItem
             // 
             heatMapToolStripMenuItem.Name = "heatMapToolStripMenuItem";
-            heatMapToolStripMenuItem.Size = new Size(180, 22);
+            heatMapToolStripMenuItem.Size = new Size(152, 22);
             heatMapToolStripMenuItem.Text = "HeatMap";
             heatMapToolStripMenuItem.Click += heatMapToolStripMenuItem_Click;
             // 
             // xaiAnalysisToolStripMenuItem
             // 
             xaiAnalysisToolStripMenuItem.Name = "xaiAnalysisToolStripMenuItem";
-            xaiAnalysisToolStripMenuItem.Size = new Size(180, 22);
+            xaiAnalysisToolStripMenuItem.Size = new Size(152, 22);
             xaiAnalysisToolStripMenuItem.Text = "Xai Analysis";
             xaiAnalysisToolStripMenuItem.Click += xaiAnalysisToolStripMenuItem_Click;
             // 
             // xaiMetricsToolStripMenuItem
             // 
             xaiMetricsToolStripMenuItem.Name = "xaiMetricsToolStripMenuItem";
-            xaiMetricsToolStripMenuItem.Size = new Size(180, 22);
+            xaiMetricsToolStripMenuItem.Size = new Size(152, 22);
             xaiMetricsToolStripMenuItem.Text = "Xai Metrics";
             xaiMetricsToolStripMenuItem.Click += xaiMetricsToolStripMenuItem_Click;
             // 
             // mergedResultsToolStripMenuItem
             // 
             mergedResultsToolStripMenuItem.Name = "mergedResultsToolStripMenuItem";
-            mergedResultsToolStripMenuItem.Size = new Size(180, 22);
+            mergedResultsToolStripMenuItem.Size = new Size(152, 22);
             mergedResultsToolStripMenuItem.Text = "Merged results";
             mergedResultsToolStripMenuItem.Click += mergedResultsToolStripMenuItem_Click;
             // 
@@ -346,10 +316,7 @@
             Controls.Add(pictureBox2);
             Controls.Add(pictureBox1);
             Controls.Add(button1);
-            Controls.Add(Y);
-            Controls.Add(X);
-            Controls.Add(labelY);
-            Controls.Add(labelX);
+            Controls.Add(NSSLabel);
             Controls.Add(buttonStartStop);
             Controls.Add(menuStrip1);
             MainMenuStrip = menuStrip1;
@@ -371,10 +338,7 @@
         #endregion
 
         private Button buttonStartStop;
-        private Label labelX;
-        private Label labelY;
-        private Label X;
-        private Label Y;
+        private Label NSSLabel;
         private Button button1;
         private PictureBox pictureBox1;
         private PictureBox pictureBox2;

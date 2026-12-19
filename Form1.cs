@@ -21,8 +21,8 @@ namespace TobiiForm
 {
     public partial class Form1 : Form
     {
-        String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).FullName;                           //percorso relativo progetto
-        //String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).Parent.Parent.Parent.FullName;      //uso in fase di sviluppo
+        //String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).FullName;                           //percorso relativo progetto
+        String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).Parent.Parent.Parent.FullName;      //uso in fase di sviluppo
 
 
         //Gestione Tobii
@@ -160,7 +160,7 @@ namespace TobiiForm
                 _isTracking = false;                
             }
         }
-        private void OnSessionCompleted(List<GazeData> gaze, List<PupilData> pupil)
+        private async void OnSessionCompleted(List<GazeData> gaze, List<PupilData> pupil)
         {
             if (InvokeRequired)
             {
@@ -179,6 +179,9 @@ namespace TobiiForm
             sessionEndTime = DateTime.Now;
             TobiiManager_GazeUpdated(gazeDatas);                                // aggiorna la lista di punti di gaze relativi all'immagine
 
+            double nssValue = await ComputeNssAsync();
+            NSSLabel.Text = $"NSS: {Math.Round(nssValue, 4)}";
+
             SessionMetadata metadata = new SessionMetadata
             {
                 UserName = userName,
@@ -189,7 +192,8 @@ namespace TobiiForm
                 GazePointsCount = gazeDatas.Count,
                 numGazePointsOnImage = gazePoints.Count,
                 InvalidGazePointsCount = gazeDatas.Count(gd => !gd.IsValid),
-                Notes = "Pupil data not avitable | INSUFFICIENT LICENSE",
+                Notes = "NSS: " + Math.Round(nssValue, 4) + "      ---      Pupil data not available | INSUFFICIENT LICENSE",
+
             };
 
 
@@ -390,6 +394,7 @@ namespace TobiiForm
                     Precision.Text = $"Precision ";
                     Recall.Text = $"Recall ";
                     F1.Text = $"F1-score ";
+                    NSSLabel.Text = $"NSS: 0.0";
 
                     string filePath = Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "metrics", "metrics.csv");
 
@@ -559,11 +564,11 @@ namespace TobiiForm
                 progressBar1.MarqueeAnimationSpeed = 30;
                 progressBar1.Visible = true;
                 _isanalyzing = true;
-
+                    
                 string result = await Task.Run(() => RunPythonAnalysis(imagePath));
 
                 double nssValue = await ComputeNssAsync();
-                MessageBox.Show($"NSS: {nssValue:F2}");
+                NSSLabel.Text = $"NSS: {Math.Round(nssValue, 4)}";
 
                 progressBar1.Visible = false;
                 fillXAI();
@@ -628,7 +633,7 @@ namespace TobiiForm
                             return nss;
                     }
 
-                    MessageBox.Show("Non è stato possibile leggere NSS dal Python script.");
+                    MessageBox.Show("Non è stato possibile calcolare NSS");
                     return 0.0;
                 }
             }
