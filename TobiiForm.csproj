@@ -27,6 +27,9 @@
 
   <!-- Risorse -->
   <ItemGroup>
+    <Compile Update="Form1.Theme.cs">
+      <DependentUpon>Form1.cs</DependentUpon>
+    </Compile>
     <Compile Update="Properties\Resources.Designer.cs">
       <DesignTime>True</DesignTime>
       <AutoGen>True</AutoGen>

@@ -177,6 +177,7 @@ namespace TobiiForm
         public Form1()
         {
             InitializeComponent();
+            ApplyMedicalTheme();                                    // layout v1.3 (Form1.Theme.cs)
 
             AnacondaPath = Path.Combine(RelPath, "utils", "conda", "venv", "Scripts", "python.exe");
 
