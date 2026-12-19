@@ -21,8 +21,29 @@ namespace TobiiForm
 {
     public partial class Form1 : Form
     {
-        //String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).FullName;                           //percorso relativo progetto
-        String RelPath = Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory).Parent.Parent.Parent.FullName;      //uso in fase di sviluppo
+        // Radice che contiene la cartella "utils": valida sia in sviluppo (bin\...\) sia nell'export portable
+        private readonly String RelPath = ResolveRelPath();
+
+        // Esito di uno script Python: output, errori ed exit code per rendere visibili i fallimenti
+        private sealed class ScriptResult
+        {
+            public string FileName { get; set; } = string.Empty;
+            public string Arguments { get; set; } = string.Empty;
+            public string WorkingDirectory { get; set; } = string.Empty;
+            public string StandardOutput { get; set; } = string.Empty;
+            public string StandardError { get; set; } = string.Empty;
+            public int ExitCode { get; set; }
+
+            public bool Succeeded => ExitCode == 0;
+            public string CommandLine => FileName + " " + Arguments;
+
+            public string ToDiagnosticMessage(string title)
+            {
+                string stdout = string.IsNullOrWhiteSpace(StandardOutput) ? "<empty>" : StandardOutput.Trim();
+                string stderr = string.IsNullOrWhiteSpace(StandardError) ? "<empty>" : StandardError.Trim();
+                return $"{title}\n\nExit code: {ExitCode}\nWorking directory:\n{WorkingDirectory}\n\nCommand:\n{CommandLine}\n\nSTDOUT:\n{stdout}\n\nSTDERR:\n{stderr}";
+            }
+        }
 
 
         //Gestione Tobii
@@ -61,15 +82,103 @@ namespace TobiiForm
         //XAI
         private List<MetricRecord> _metricRecords;                  // lista metrics.csv generato da XAI
 
+        private double? _currentNssValue;                           // ultima NSS calcolata (null = non calcolabile)
+
         //Gestore Script PYTHON
-        private String AnacondaPath;
+        private String AnacondaPath;                                // il nome "conda" è rimasto per convenzione: ora è un venv portable
+
+
+        // Risale le cartelle dalla directory dell'eseguibile e sceglie quella che contiene "utils":
+        // prima quella con il modello, poi quella con venv + script, altrimenti la prima trovata
+        private static string ResolveRelPath()
+        {
+            string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
+            var candidates = new List<string>();
+
+            for (var dir = new DirectoryInfo(baseDirectory); dir != null; dir = dir.Parent)
+            {
+                if (Directory.Exists(Path.Combine(dir.FullName, "utils")))
+                    candidates.Add(dir.FullName);
+            }
+
+            string withModel = candidates.FirstOrDefault(p =>
+                File.Exists(Path.Combine(p, "utils", "XAI_VIS", "best_dinov2_model_con_preprocessing.pth")));
+            if (withModel != null) return withModel;
+
+            string withPython = candidates.FirstOrDefault(p =>
+                File.Exists(Path.Combine(p, "utils", "conda", "venv", "Scripts", "python.exe")) &&
+                File.Exists(Path.Combine(p, "utils", "XAI_VIS", "main.py")));
+            if (withPython != null) return withPython;
+
+            return candidates.FirstOrDefault() ?? baseDirectory;
+        }
+
+        private ProcessStartInfo CreatePythonStartInfo(string arguments, string workingDirectory)
+        {
+            return new ProcessStartInfo
+            {
+                FileName = AnacondaPath,
+                Arguments = arguments,
+                WorkingDirectory = workingDirectory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+        }
+
+        private static ScriptResult RunScript(ProcessStartInfo startInfo)
+        {
+            using (var process = Process.Start(startInfo))
+            {
+                if (process == null)
+                    throw new InvalidOperationException("Unable to start process: " + startInfo.FileName + " " + startInfo.Arguments);
+
+                string output = process.StandardOutput.ReadToEnd();
+                string error = process.StandardError.ReadToEnd();
+                process.WaitForExit();
+
+                return new ScriptResult
+                {
+                    FileName = startInfo.FileName,
+                    Arguments = startInfo.Arguments,
+                    WorkingDirectory = startInfo.WorkingDirectory,
+                    StandardOutput = output,
+                    StandardError = error,
+                    ExitCode = process.ExitCode
+                };
+            }
+        }
+
+        private static async Task<ScriptResult> RunScriptAsync(ProcessStartInfo startInfo)
+        {
+            using (var process = Process.Start(startInfo))
+            {
+                if (process == null)
+                    throw new InvalidOperationException("Unable to start process: " + startInfo.FileName + " " + startInfo.Arguments);
+
+                string output = await process.StandardOutput.ReadToEndAsync();
+                string error = await process.StandardError.ReadToEndAsync();
+                await process.WaitForExitAsync();
+
+                return new ScriptResult
+                {
+                    FileName = startInfo.FileName,
+                    Arguments = startInfo.Arguments,
+                    WorkingDirectory = startInfo.WorkingDirectory,
+                    StandardOutput = output,
+                    StandardError = error,
+                    ExitCode = process.ExitCode
+                };
+            }
+        }
 
 
         public Form1()
         {
             InitializeComponent();
 
-            AnacondaPath = Path.Combine(RelPath, "utils", "conda", "python.exe");
+            AnacondaPath = Path.Combine(RelPath, "utils", "conda", "venv", "Scripts", "python.exe");
 
             pupilDatas.Clear();
             gazeDatas.Clear();
@@ -197,8 +306,8 @@ namespace TobiiForm
             sessionEndTime = DateTime.Now;
             TobiiManager_GazeUpdated(gazeDatas);                                // aggiorna la lista di punti di gaze relativi all'immagine
 
-            double nssValue = await ComputeNssAsync();
-            NSSLabel.Text = $"NSS: {Math.Round(nssValue, 4)}";
+            // NSS ricalcolata con i punti della sessione appena terminata (se esiste una saliency map)
+            double? nssValue = await TryUpdateNssAsync();
 
             SessionMetadata metadata = new SessionMetadata
             {
@@ -210,7 +319,7 @@ namespace TobiiForm
                 GazePointsCount = gazeDatas.Count,
                 numGazePointsOnImage = gazePoints.Count,
                 InvalidGazePointsCount = gazeDatas.Count(gd => !gd.IsValid),
-                Notes = "NSS: " + Math.Round(nssValue, 4) + "      ---      Pupil data not available | INSUFFICIENT LICENSE",
+                Notes = (nssValue.HasValue ? "NSS: " + Math.Round(nssValue.Value, 4) : "NSS: not calculated") + "      ---      Pupil data not available | INSUFFICIENT LICENSE",
 
             };
 
@@ -271,40 +380,22 @@ namespace TobiiForm
             string outputAIO = Path.Combine(path, "AOI.json");
 
             //zona rossa
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = AnacondaPath,
-                Arguments = $"gazeheatplot.py \"{csvPath}\" 512 512 -o \"{outputName}\"",
-                WorkingDirectory = Path.Combine(RelPath, "utils", "GazePointHeatMap-master"),
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+            var psi = CreatePythonStartInfo($"gazeheatplot.py \"{csvPath}\" 512 512 -o \"{outputName}\"",
+                                            Path.Combine(RelPath, "utils", "GazePointHeatMap-master"));
 
             if (_currentHeatmapBitmap != null) { _currentHeatmapBitmap.Dispose(); }                             //questo perche lo ricreo ad ogni nuova heatmap
             if (_currentXAIbitmap != null) _currentMergedBitmap = new Bitmap(_currentXAIbitmap);                //questo perche se c'è gia l'analisi XAI ricreo la merged ad ogni nuova heatmap (la merged parte dal bitmap generato da XAI)
 
-            using (var process = System.Diagnostics.Process.Start(psi))
+            ScriptResult result = RunScript(psi);
+            if (result.Succeeded)
             {
-                string output = process.StandardOutput.ReadToEnd();
-                string error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-
-                if (process.ExitCode == 0)
-                {
-                    _currentPathToJsonMask = outputAIO;
-                    _currentHeatmapPath = outputName;                                                           // salvo il path della heatmap generata (che sicuramente avrà un nuovo percorso | nuova sessione)
-                    process.Close();
-                    return "0";
-                }
-                else
-                {
-                    MessageBox.Show("Errore creazione HeatMap");
-                    process.Close();
-                    return "Errore:\n" + error;
-                }
+                _currentPathToJsonMask = outputAIO;
+                _currentHeatmapPath = outputName;                                                               // salvo il path della heatmap generata (che sicuramente avrà un nuovo percorso | nuova sessione)
+                return "0";
             }
+
+            MessageBox.Show(result.ToDiagnosticMessage("Heatmap generation failed."));
+            return "Error:\n" + result.StandardError;
         }
 
         private void TobiiManager_GazeUpdated(List<GazeData> gaze)
@@ -413,12 +504,20 @@ namespace TobiiForm
                     Recall.Text = $"Recall ";
                     F1.Text = $"F1-score ";
                     NSSLabel.Text = $"NSS: 0.0";
+                    _currentNssValue = null;
 
                     string filePath = Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "metrics", "metrics.csv");
 
                     if (File.Exists(filePath))
                     {
                         File.Delete(filePath);
+                    }
+
+                    // la saliency appartiene all'immagine appena rimossa: non va riusata per la prossima
+                    string saliencyMapPath = GetSaliencyMapPath();
+                    if (File.Exists(saliencyMapPath))
+                    {
+                        File.Delete(saliencyMapPath);
                     }
 
                 }
@@ -544,34 +643,9 @@ namespace TobiiForm
         #endregion
 
         #region Funzionalità XAI
-        private String RunPythonAnalysis(string imagePath)
+        private ScriptResult RunPythonAnalysis(string imagePath)
         {
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = AnacondaPath,
-                Arguments = $"main.py \"{imagePath}\"",
-                WorkingDirectory = Path.Combine(RelPath, "utils", "XAI_VIS"),
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using (var process = System.Diagnostics.Process.Start(psi))
-            {
-                string output = process.StandardOutput.ReadToEnd();
-                string error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-
-                if (process.ExitCode == 0)
-                {
-                    return output;
-                }
-                else
-                {
-                    return "Errore:\n" + error;
-                }
-            }
+            return RunScript(CreatePythonStartInfo($"main.py \"{imagePath}\"", Path.Combine(RelPath, "utils", "XAI_VIS")));
         }
 
         private async void RunPythonAnalysisAsync(string imagePath)
@@ -582,83 +656,102 @@ namespace TobiiForm
                 progressBar1.MarqueeAnimationSpeed = 30;
                 progressBar1.Visible = true;
                 _isanalyzing = true;
-                    
-                string result = await Task.Run(() => RunPythonAnalysis(imagePath));
+                _currentNssValue = null;
 
-                double nssValue = await ComputeNssAsync();
-                NSSLabel.Text = $"NSS: {Math.Round(nssValue, 4)}";
+                // rimuove la saliency precedente: la NSS deve usare solo quella della nuova inferenza
+                string saliencyMapPath = GetSaliencyMapPath();
+                if (File.Exists(saliencyMapPath))
+                {
+                    File.Delete(saliencyMapPath);
+                }
 
-                progressBar1.Visible = false;
+                ScriptResult result = await Task.Run(() => RunPythonAnalysis(imagePath));
+
+                if (!result.Succeeded || result.StandardOutput.Contains("Errore:") || result.StandardOutput.Contains("ERRORE CRITICO"))
+                {
+                    MessageBox.Show(result.ToDiagnosticMessage("XAI analysis failed."));
+                    return;
+                }
+
+                await TryUpdateNssAsync();
+
                 fillXAI();
                 LoadMetrics(Path.Combine(RelPath, "utils", "XAI_VIS", "Xai_Vis", "gradcam_default_perc_95", "metrics", "metrics.csv"), _ImageID);
-
-                _isanalyzing = false;
             }
             catch (Exception ex)
             {
-                progressBar1.Visible = false;
                 MessageBox.Show("Error running Python script:\n" + ex.Message);
+            }
+            finally
+            {
+                progressBar1.Visible = false;
+                _isanalyzing = false;
             }
         }
 
-        private async Task<double> ComputeNssAsync()
+        // saliency esportata da attention_explainer.py per l'ultima inferenza
+        private string GetSaliencyMapPath()
+        {
+            return Path.Combine(RelPath, "utils", "XAI_VIS", "saliency_map.npy");
+        }
+
+        // Ricalcola la NSS solo se sono disponibili sia la saliency map sia i gaze point della sessione;
+        // altrimenti la NSS resta "non calcolata" (null) invece di un valore fittizio
+        private async Task<double?> TryUpdateNssAsync()
+        {
+            string saliencyMapPath = GetSaliencyMapPath();
+            if (!File.Exists(saliencyMapPath) || gazePoints.Count == 0)
+            {
+                _currentNssValue = null;
+                return null;
+            }
+
+            double? nss = await ComputeNssAsync(saliencyMapPath);
+            _currentNssValue = nss;
+            NSSLabel.Text = nss.HasValue ? $"NSS: {Math.Round(nss.Value, 4)}" : "NSS: not calculated";
+            return nss;
+        }
+
+        private async Task<double?> ComputeNssAsync(string saliencyPath)
         {
             try
             {
-
                 var args = new
                 {
-                    saliency_path = "saliency_map.npy",
+                    saliency_path = saliencyPath,
                     gaze_points = gazePoints.Select(p => new { x = p.X, y = p.Y }).ToList(),
-                    orig_W = 504,  
-                    orig_H = 504    
+                    orig_W = 504,
+                    orig_H = 504
                 };
 
                 string argsJson = JsonSerializer.Serialize(args);
                 string argsEscaped = argsJson.Replace("\"", "\\\"");
 
-                ProcessStartInfo startInfo = new ProcessStartInfo
+                ScriptResult result = await RunScriptAsync(CreatePythonStartInfo($"compute_nss.py \"{argsEscaped}\"",
+                                                                                 Path.Combine(RelPath, "utils", "XAI_VIS")));
+                if (!result.Succeeded)
                 {
-                    FileName = AnacondaPath,
-                    Arguments = $"compute_nss.py \"{argsEscaped}\"",
-                    WorkingDirectory = Path.Combine(RelPath, "utils", "XAI_VIS"),
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-
-                using (var p = Process.Start(startInfo))
-                {
-                    string output = await p.StandardOutput.ReadToEndAsync();
-                    string error = await p.StandardError.ReadToEndAsync();
-                    await p.WaitForExitAsync();
-
-                   // if (!string.IsNullOrEmpty(error))
-                   //     MessageBox.Show("Python STDERR:\n" + error);
-
-                    // Mostra debug completo
-                    //MessageBox.Show("Python STDOUT:\n" + output);
-
-                    // Estrai NSS dall'ultima riga
-                    string[] lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                    string lastLine = lines.LastOrDefault(l => l.StartsWith("NSS:"));
-                    if (lastLine != null)
-                    {
-                        string valueStr = lastLine.Replace("NSS:", "").Trim();
-                        if (double.TryParse(valueStr, System.Globalization.NumberStyles.Float,
-                            System.Globalization.CultureInfo.InvariantCulture, out double nss))
-                            return nss;
-                    }
-
-                    MessageBox.Show("Non è stato possibile calcolare NSS");
-                    return 0.0;
+                    MessageBox.Show(result.ToDiagnosticMessage("NSS calculation failed."));
+                    return null;
                 }
+
+                // Estrai NSS dall'ultima riga
+                string lastLine = result.StandardOutput
+                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .LastOrDefault(l => l.StartsWith("NSS:"));
+                if (lastLine != null &&
+                    double.TryParse(lastLine.Replace("NSS:", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double nss))
+                {
+                    return nss;
+                }
+
+                MessageBox.Show(result.ToDiagnosticMessage("NSS value was not found in Python output."));
+                return null;
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Error running Python script:\n" + ex.Message);
-                return 0.0;
+                return null;
             }
         }
 
