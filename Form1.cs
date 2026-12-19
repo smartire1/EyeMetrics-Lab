@@ -103,6 +103,27 @@ namespace TobiiForm
         }
 
         #region Gestione Tracker Tobii
+        // Avvia il tracking; se il Tobii non è disponibile avvisa l'utente e ripristina lo stato del pulsante
+        private bool StartTrackingSession()
+        {
+            try
+            {
+                TobiiManager.Start();
+                sessionStartTime = DateTime.Now;
+                buttonStartStop.Text = "Stop";
+                _isTracking = true;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _isTracking = false;
+                buttonStartStop.Text = "Start";
+                MessageBox.Show("No eye tracker detected. Please connect the Tobii device and try again.\n\nDetails: " + ex.Message,
+                    "Eye tracker not detected", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                return false;
+            }
+        }
+
         private void buttonStartStop_Click(object sender, EventArgs e)
         {
             if (!_isTracking)
@@ -111,10 +132,7 @@ namespace TobiiForm
                 {
                     if (pictureBox1.Image != null)
                     {
-                        TobiiManager.Start();
-                        sessionStartTime = DateTime.Now;
-                        buttonStartStop.Text = "Stop";
-                        _isTracking = true;
+                        StartTrackingSession();
                     }
                     else
                     {
@@ -136,11 +154,11 @@ namespace TobiiForm
                 {
                     if (!string.IsNullOrEmpty(_currentImagePath))
                     {
-                        TobiiManager.Start();
-                        sessionStartTime = DateTime.Now;
-                        buttonStartStop.Text = "Stop";
-                        _isTracking = true;
-                        RunPythonAnalysisAsync(_currentImagePath);
+                        // l'analisi XAI parte solo se il tracking è stato avviato
+                        if (StartTrackingSession())
+                        {
+                            RunPythonAnalysisAsync(_currentImagePath);
+                        }
                     }
                     else
                     {
